@@ -7,6 +7,7 @@
 #include <util/platform.h>
 
 #include <QAction>
+#include <QButtonGroup>
 #include <QBoxLayout>
 #include <QDockWidget>
 #include <QGuiApplication>
@@ -16,8 +17,11 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScreen>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QTime>
+#include <QToolBar>
 
 namespace {
 
@@ -33,6 +37,21 @@ QPushButton *controlButton(const QString &text, QWidget *parent)
 	button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	button->setMinimumWidth(150);
 	return button;
+}
+
+/* 1:00:00, 09:30, or -02:15 once the time is over. */
+QString formatRemaining(qint64 ms)
+{
+	/* Round up while counting down, so that 00:00 means the time is over. */
+	const qint64 seconds = ms > 0 ? (ms + 999) / 1000 : -(-ms / 1000);
+	const qint64 value = qAbs(seconds);
+	const QLatin1Char zero('0');
+
+	QString text = QStringLiteral("%1:%2").arg((value / 60) % 60, 2, 10, zero).arg(value % 60, 2, 10, zero);
+	if (value >= 3600) {
+		text = QStringLiteral("%1:%2").arg(value / 3600).arg(text);
+	}
+	return seconds < 0 ? QLatin1Char('-') + text : text;
 }
 
 } // namespace
@@ -96,22 +115,17 @@ void ProjectionMode::install()
 		return;
 	}
 
-	/* "controlsDock" and "modeSwitch" are internal OBS names, not part of the
-	 * plugin API. If a future version renames them, do nothing. */
+	/* "controlsDock" is an internal OBS name, not part of the plugin API. If
+	 * a future version renames it, do nothing. */
 	auto *dock = window->findChild<QDockWidget *>(QStringLiteral("controlsDock"));
 	QWidget *original = dock ? dock->widget() : nullptr;
-	auto *studioButton = original ? original->findChild<QPushButton *>(QStringLiteral("modeSwitch")) : nullptr;
-	auto *layout = studioButton ? qobject_cast<QBoxLayout *>(studioButton->parentWidget()->layout()) : nullptr;
 
-	if (!layout) {
+	if (!original) {
 		obs_log(LOG_WARNING, "Controls dock not recognised in this OBS version, plugin disabled");
 		return;
 	}
 
 	liveControls = original;
-	enterButton = controlButton(tr_("Mode.Projection"), studioButton->parentWidget());
-	layout->insertWidget(layout->indexOf(studioButton) + 1, enterButton);
-	connect(enterButton, &QPushButton::clicked, this, [this]() { setProjection(true); });
 
 	stack = new QStackedWidget(dock);
 	stack->addWidget(original);
@@ -119,6 +133,7 @@ void ProjectionMode::install()
 	dock->setWidget(stack);
 	stack->setCurrentWidget(original);
 
+	createModeBar();
 	loadSettings();
 	if (savedProjection && !outputsActive()) {
 		setProjection(true, false);
@@ -126,6 +141,40 @@ void ProjectionMode::install()
 
 	/* A message from a previous session must not stay on the stage. */
 	clearMessage();
+}
+
+void ProjectionMode::createModeBar()
+{
+	auto *bar = new QToolBar(window);
+	bar->setObjectName(QStringLiteral("modeProjectionBar"));
+	bar->setMovable(false);
+	bar->setFloatable(false);
+	bar->setContextMenuPolicy(Qt::PreventContextMenu);
+	bar->toggleViewAction()->setVisible(false);
+
+	/* Push buttons: the OBS theme highlights the checked one, which it does
+	 * not do for toolbar actions. */
+	liveButton = new QPushButton(tr_("Mode.Live"), bar);
+	projectionButton = new QPushButton(tr_("Mode.Projection"), bar);
+	auto *group = new QButtonGroup(bar);
+	for (QPushButton *button : {liveButton.data(), projectionButton.data()}) {
+		button->setCheckable(true);
+		button->setMinimumWidth(130);
+		group->addButton(button);
+		bar->addWidget(button);
+	}
+	liveButton->setChecked(true);
+	window->addToolBar(Qt::TopToolBarArea, bar);
+
+	connect(liveButton, &QPushButton::clicked, this, [this]() { setProjection(false); });
+	connect(projectionButton, &QPushButton::clicked, this, [this]() { setProjection(true); });
+}
+
+void ProjectionMode::syncModeBar()
+{
+	if (liveButton && projectionButton) {
+		(projection ? projectionButton : liveButton)->setChecked(true);
+	}
 }
 
 QWidget *ProjectionMode::createProjectionPage()
@@ -153,14 +202,38 @@ QWidget *ProjectionMode::createProjectionPage()
 	connect(send, &QPushButton::clicked, this, &ProjectionMode::sendMessage);
 	connect(clear, &QPushButton::clicked, this, &ProjectionMode::clearMessage);
 
+	titleEdit = new QLineEdit(tr_("Controls.DefaultTitle"), page);
+	titleEdit->setPlaceholderText(tr_("Controls.TitlePlaceholder"));
+	layout->addWidget(titleEdit);
+	connect(titleEdit, &QLineEdit::textChanged, this,
+		[](const QString &text) { StageScene::setTitle(text.trimmed()); });
+	connect(titleEdit, &QLineEdit::editingFinished, this, &ProjectionMode::saveSettings);
+
 	auto *timerRow = new QHBoxLayout();
+	durationBox = new QSpinBox(page);
+	durationBox->setRange(1, 600);
+	durationBox->setValue(60);
+	durationBox->setSuffix(tr_("Controls.MinutesSuffix"));
 	timerButton = new QPushButton(tr_("Controls.TimerStart"), page);
 	auto *reset = new QPushButton(tr_("Controls.TimerReset"), page);
+	timerRow->addWidget(durationBox);
 	timerRow->addWidget(timerButton);
 	timerRow->addWidget(reset);
 	layout->addLayout(timerRow);
+	connect(durationBox, &QSpinBox::valueChanged, this, [this]() {
+		tick();
+		saveSettings();
+	});
 	connect(timerButton, &QPushButton::clicked, this, &ProjectionMode::toggleTimer);
 	connect(reset, &QPushButton::clicked, this, &ProjectionMode::resetTimer);
+
+	auto *addRow = new QHBoxLayout();
+	for (const int minutes : {5, 10, 15}) {
+		auto *add = new QPushButton(QStringLiteral("+%1 min").arg(minutes), page);
+		addRow->addWidget(add);
+		connect(add, &QPushButton::clicked, this, [this, minutes]() { addMinutes(minutes); });
+	}
+	layout->addLayout(addRow);
 
 	auto *settings = controlButton(tr_("Controls.Settings"), page);
 	layout->addWidget(settings);
@@ -172,10 +245,6 @@ QWidget *ProjectionMode::createProjectionPage()
 			button->click();
 		}
 	});
-
-	auto *live = controlButton(tr_("Mode.Live"), page);
-	layout->addWidget(live);
-	connect(live, &QPushButton::clicked, this, [this]() { setProjection(false); });
 
 	layout->addStretch();
 	return page;
@@ -194,11 +263,13 @@ void ProjectionMode::setProjection(bool enabled, bool save)
 	}
 
 	if (enabled && outputsActive()) {
+		syncModeBar();
 		QMessageBox::information(window, tr_("Mode.Projection"), tr_("Mode.OutputsActive"));
 		return;
 	}
 
 	projection = enabled;
+	syncModeBar();
 
 	if (enabled) {
 		/* When restoring at startup, keep the studio mode state saved from
@@ -208,6 +279,7 @@ void ProjectionMode::setProjection(bool enabled, bool save)
 		}
 		obs_frontend_set_preview_program_mode(true);
 		StageScene::ensure();
+		StageScene::setTitle(titleEdit->text().trimmed());
 		stack->setCurrentIndex(1);
 		tick();
 		clock.start(500);
@@ -278,7 +350,9 @@ void ProjectionMode::toggleTimer()
 		timerButton->setText(tr_("Controls.TimerStart"));
 	} else {
 		running.start();
-		timerButton->setText(tr_("Controls.TimerStop"));
+		timerButton->setText(tr_("Controls.TimerPause"));
+		/* The duration can only be changed again after a reset. */
+		durationBox->setEnabled(false);
 	}
 	tick();
 }
@@ -286,21 +360,29 @@ void ProjectionMode::toggleTimer()
 void ProjectionMode::resetTimer()
 {
 	elapsedBefore = 0;
-	if (running.isValid()) {
-		running.restart();
-	}
+	addedMs = 0;
+	running.invalidate();
+	timerButton->setText(tr_("Controls.TimerStart"));
+	durationBox->setEnabled(true);
+	tick();
+}
+
+void ProjectionMode::addMinutes(int minutes)
+{
+	addedMs += minutes * 60000LL;
 	tick();
 }
 
 void ProjectionMode::tick()
 {
-	const qint64 seconds = (elapsedBefore + (running.isValid() ? running.elapsed() : 0)) / 1000;
-	const QString minutes = QStringLiteral("%1:%2")
-					.arg(seconds / 60, 2, 10, QLatin1Char('0'))
-					.arg(seconds % 60, 2, 10, QLatin1Char('0'));
+	if (!durationBox) {
+		return;
+	}
+	const qint64 elapsed = elapsedBefore + (running.isValid() ? running.elapsed() : 0);
+	const qint64 remaining = durationBox->value() * 60000LL + addedMs - elapsed;
 
 	StageScene::setClock(QTime::currentTime().toString(QStringLiteral("HH:mm")));
-	StageScene::setTimer(minutes);
+	StageScene::setTimer(formatRemaining(remaining));
 }
 
 void ProjectionMode::loadSettings()
@@ -316,6 +398,16 @@ void ProjectionMode::loadSettings()
 	}
 	savedProjection = obs_data_get_bool(data, "projection");
 	studioModeBefore = obs_data_get_bool(data, "studio_mode_before");
+
+	/* Setting these widgets saves the settings: block that while loading. */
+	const QSignalBlocker blockDuration(durationBox);
+	if (obs_data_has_user_value(data, "duration_minutes")) {
+		durationBox->setValue(static_cast<int>(obs_data_get_int(data, "duration_minutes")));
+	}
+	if (obs_data_has_user_value(data, "title")) {
+		const QSignalBlocker blockTitle(titleEdit);
+		titleEdit->setText(QString::fromUtf8(obs_data_get_string(data, "title")));
+	}
 }
 
 void ProjectionMode::saveSettings() const
@@ -328,6 +420,10 @@ void ProjectionMode::saveSettings() const
 		OBSDataAutoRelease data = obs_data_create();
 		obs_data_set_bool(data, "projection", savedProjection);
 		obs_data_set_bool(data, "studio_mode_before", studioModeBefore);
+		if (durationBox && titleEdit) {
+			obs_data_set_int(data, "duration_minutes", durationBox->value());
+			obs_data_set_string(data, "title", titleEdit->text().toUtf8().constData());
+		}
 		obs_data_save_json_safe(data, path, "tmp", "bak");
 	}
 

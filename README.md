@@ -2,9 +2,9 @@
 
 Plugin pour OBS Studio (31.1 ou plus récent) destiné aux églises et aux associations.
 
-- Dans **Commandes**, le bouton **Mode Projection** remplace les commandes de stream.
+- En haut de la fenêtre : **Live** ou **Projection**.
 - Le mode Studio est activé : Aperçu, Programme, transitions et barre à glisser.
-- **Écran de scène** : heure, chronomètre et messages au prédicateur, dans une scène OBS
+- **Écran de scène** : heure, compte à rebours avec titre (+5, +10, +15 min) et messages au prédicateur, dans une scène OBS
   modifiable. Ajoutez-y la source Bible Song Pro avec « + » dans Sources.
 - La salle s'ouvre avec le projecteur habituel d'OBS (clic droit sur le Programme).
 

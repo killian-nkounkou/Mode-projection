@@ -22,8 +22,10 @@ QByteArray name(const char *key)
 }
 
 /* Adds a text source to the scene unless a source of that name already
- * exists there. Position and size are fractions of the canvas. */
-void ensureText(obs_scene_t *scene, const char *key, float x, float y, float height, const char *initialText)
+ * exists there. Position and size are fractions of the canvas. With "wrap",
+ * long text wraps inside the same margin on both sides. */
+void ensureText(obs_scene_t *scene, const char *key, float x, float y, float height, const char *initialText,
+		bool wrap = false)
 {
 	const QByteArray sourceName = name(key);
 
@@ -38,7 +40,6 @@ void ensureText(obs_scene_t *scene, const char *key, float x, float y, float hei
 
 	const float width = static_cast<float>(ovi.base_width);
 	const float canvasHeight = static_cast<float>(ovi.base_height);
-	const int wrapWidth = static_cast<int>(width * (1.0f - 2.0f * x));
 
 	OBSSourceAutoRelease source = obs_get_source_by_name(sourceName.constData());
 	if (!source) {
@@ -49,14 +50,17 @@ void ensureText(obs_scene_t *scene, const char *key, float x, float y, float hei
 		OBSDataAutoRelease settings = obs_data_create();
 		obs_data_set_obj(settings, "font", font);
 		obs_data_set_string(settings, "text", initialText);
-		/* FreeType 2 wrapping */
-		obs_data_set_int(settings, "custom_width", wrapWidth);
-		obs_data_set_bool(settings, "word_wrap", true);
-		/* GDI+ wrapping */
-		obs_data_set_bool(settings, "extents", true);
-		obs_data_set_bool(settings, "extents_wrap", true);
-		obs_data_set_int(settings, "extents_cx", wrapWidth);
-		obs_data_set_int(settings, "extents_cy", static_cast<int>(canvasHeight * height * 2.6f));
+		if (wrap) {
+			const int wrapWidth = static_cast<int>(width * (1.0f - 2.0f * x));
+			/* FreeType 2 wrapping */
+			obs_data_set_int(settings, "custom_width", wrapWidth);
+			obs_data_set_bool(settings, "word_wrap", true);
+			/* GDI+ wrapping */
+			obs_data_set_bool(settings, "extents", true);
+			obs_data_set_bool(settings, "extents_wrap", true);
+			obs_data_set_int(settings, "extents_cx", wrapWidth);
+			obs_data_set_int(settings, "extents_cy", static_cast<int>(canvasHeight * height * 2.6f));
+		}
 
 		const char *id = obs_get_latest_input_type_id(TEXT_SOURCE);
 		source = obs_source_create(id ? id : TEXT_SOURCE, sourceName.constData(), settings, nullptr);
@@ -119,7 +123,21 @@ bool ensure()
 
 	ensureText(target, "Stage.Clock", 0.03f, 0.03f, 0.08f, "00:00");
 	ensureText(target, "Stage.Timer", 0.78f, 0.03f, 0.08f, "00:00");
-	ensureText(target, "Stage.Message", 0.03f, 0.74f, 0.07f, "");
+
+	/* The title goes under the countdown, wherever the user has put it. */
+	float titleX = 0.78f;
+	float titleY = 0.13f;
+	obs_video_info ovi = {};
+	obs_sceneitem_t *timer = obs_scene_find_source(target, name("Stage.Timer").constData());
+	if (timer && obs_get_video_info(&ovi)) {
+		vec2 position;
+		obs_sceneitem_get_pos(timer, &position);
+		titleX = position.x / static_cast<float>(ovi.base_width);
+		titleY = position.y / static_cast<float>(ovi.base_height) + 0.10f;
+	}
+	ensureText(target, "Stage.Title", titleX, titleY, 0.045f, "");
+
+	ensureText(target, "Stage.Message", 0.03f, 0.74f, 0.07f, "", true);
 	return true;
 }
 
@@ -131,6 +149,11 @@ void setClock(const QString &text)
 void setTimer(const QString &text)
 {
 	setText("Stage.Timer", text);
+}
+
+void setTitle(const QString &text)
+{
+	setText("Stage.Title", text);
 }
 
 void setMessage(const QString &text)

@@ -15,6 +15,7 @@ QString sceneName();
 
 void setClock(const QString &text);
 void setTimer(const QString &text);
+void setTitle(const QString &text);
 void setMessage(const QString &text);
 
 } // namespace StageScene

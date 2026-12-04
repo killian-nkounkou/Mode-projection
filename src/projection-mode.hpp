@@ -10,11 +10,13 @@
 class QLineEdit;
 class QMainWindow;
 class QPushButton;
+class QSpinBox;
 class QStackedWidget;
 class QWidget;
 
-/* Turns the Controls dock into a two page stack: the original OBS controls
- * (Live) and the projection commands. Nothing else in the window is moved. */
+/* Adds a Live / Projection selector at the top of the window and turns the
+ * Controls dock into a two page stack: the original OBS controls (Live) and
+ * the projection commands. */
 class ProjectionMode : public QObject {
 	Q_OBJECT
 
@@ -29,6 +31,8 @@ private:
 	void shutdown();
 	void setProjection(bool enabled, bool save = true);
 	bool outputsActive() const;
+	void createModeBar();
+	void syncModeBar();
 
 	QWidget *createProjectionPage();
 	void openStageMenu(QPushButton *button);
@@ -36,6 +40,7 @@ private:
 	void clearMessage();
 	void toggleTimer();
 	void resetTimer();
+	void addMinutes(int minutes);
 	void tick();
 
 	void loadSettings();
@@ -44,13 +49,17 @@ private:
 	QMainWindow *window;
 	QPointer<QStackedWidget> stack;
 	QPointer<QWidget> liveControls;
-	QPointer<QPushButton> enterButton;
+	QPointer<QPushButton> liveButton;
+	QPointer<QPushButton> projectionButton;
+	QPointer<QLineEdit> titleEdit;
+	QPointer<QSpinBox> durationBox;
 	QPointer<QLineEdit> messageEdit;
 	QPointer<QPushButton> timerButton;
 
 	QTimer clock;
 	QElapsedTimer running;
 	qint64 elapsedBefore = 0;
+	qint64 addedMs = 0;
 
 	bool projection = false;
 	bool savedProjection = false;
