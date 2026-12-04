@@ -1,1 +1,14 @@
-# Mode-projection
+# Mode Projection
+
+Plugin pour OBS Studio (31.1 ou plus récent) destiné aux églises et aux associations.
+
+- Dans **Commandes**, le bouton **Mode Projection** remplace les commandes de stream.
+- Le mode Studio est activé : Aperçu, Programme, transitions et barre à glisser.
+- **Écran de scène** : heure, chronomètre et messages au prédicateur, dans une scène OBS
+  modifiable. Ajoutez-y la source Bible Song Pro avec « + » dans Sources.
+- La salle s'ouvre avec le projecteur habituel d'OBS (clic droit sur le Programme).
+
+Ne renommez pas la scène « Écran de scène » ni ses sources « Scène - … ».
+
+Licence : GPL-2.0 ou ultérieure. Ce projet n'est pas affilié à OBS Project.
+Basé sur le modèle officiel obs-plugintemplate.
