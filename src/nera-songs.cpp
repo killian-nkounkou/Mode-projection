@@ -5,6 +5,9 @@
 #include <QBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QInputDialog>
+#include <QSet>
+#include <QPair>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -22,6 +25,8 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 namespace {
 QPushButton *button(const char *key)
@@ -254,12 +259,82 @@ void SongsTab::remove()
 	refreshSongs();
 }
 
-/* Searches lrclib.net, the service Bible Song Pro uses. */
+namespace {
+
+/* The system's curl does the secure request: the Qt shipped with OBS has no TLS on every system. */
+void curlGet(QObject *owner, const QString &url, const QList<QPair<QString, QString>> &parameters,
+	     const QString &bearer, std::function<void(bool, const QByteArray &, const QString &)> done)
+{
+	auto *process = new QProcess(owner);
+	QObject::connect(process, &QProcess::finished, owner,
+			 [process, done](int code, QProcess::ExitStatus) {
+				 const QByteArray body = process->readAllStandardOutput();
+				 const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed();
+				 process->deleteLater();
+				 done(code == 0, body, error);
+			 });
+	QObject::connect(process, &QProcess::errorOccurred, owner, [process, done](QProcess::ProcessError error) {
+		/* Only when curl could not be started; other failures end in finished(). */
+		if (error == QProcess::FailedToStart) {
+			process->deleteLater();
+			done(false, QByteArray(), neraText("Nera.NoCurl"));
+		}
+	});
+	QStringList arguments = {QStringLiteral("-sS"), QStringLiteral("-f"), QStringLiteral("-L"),
+				 QStringLiteral("--max-time"), QStringLiteral("15"), QStringLiteral("-A"),
+				 QStringLiteral("NERA OBS plugin")};
+	if (!bearer.isEmpty()) {
+		arguments << QStringLiteral("-H") << QStringLiteral("Authorization: Bearer ") + bearer;
+	}
+	arguments << QStringLiteral("-G");
+	for (const auto &parameter : parameters) {
+		arguments << QStringLiteral("--data-urlencode") << parameter.first + QLatin1Char('=') + parameter.second;
+	}
+	arguments << url;
+	process->start(QStringLiteral("curl"), arguments);
+}
+
+/* Titles of the results of a web search for some words of a song, cleaned up so that they can be looked up in lrclib. */
+QStringList songGuesses(const QString &html)
+{
+	static const QRegularExpression link(QStringLiteral("class=\"result__a\"[^>]*>(.*?)</a>"),
+					     QRegularExpression::DotMatchesEverythingOption);
+	static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
+	static const QRegularExpression noise(
+		QStringLiteral("\\b(lyrics|paroles|parole|traduction|translation|lyric video|video|official|officiel|clip|"
+			       "genius|musixmatch|azlyrics|paroles\\.net|chords|accords|karaoke)\\b"),
+		QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression separators(QStringLiteral("\\s[-\\x{2013}\\x{2014}:]\\s|[()\\[\\]\"]"));
+
+	QStringList guesses;
+	auto matches = link.globalMatch(html);
+	while (matches.hasNext() && guesses.size() < 6) {
+		QString title = matches.next().captured(1);
+		title.remove(tags);
+		title.replace(QStringLiteral("&amp;"), QStringLiteral("&"))
+			.replace(QStringLiteral("&#x27;"), QStringLiteral("'"))
+			.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+		/* "Artist - Song Lyrics | Genius Lyrics": keep what is before the site name. */
+		title = title.section(QLatin1Char('|'), 0, 0);
+		title.remove(noise);
+		title.replace(separators, QStringLiteral(" "));
+		title = title.simplified();
+		if (title.size() >= 3 && !guesses.contains(title, Qt::CaseInsensitive)) {
+			guesses.append(title);
+		}
+	}
+	return guesses;
+}
+
+} // namespace
+
+/* Searches lrclib.net (titles and artists, the service Bible Song Pro uses) and,
+ * for words of the song, a web search whose results are looked up in lrclib. No key needed. */
 void SongsTab::searchOnline()
 {
 	QDialog dialog(this);
 	dialog.setWindowTitle(neraText("Nera.Online"));
-	dialog.resize(520, 600);
+	dialog.resize(520, 640);
 	auto *layout = new QVBoxLayout(&dialog);
 	auto *row = new QHBoxLayout();
 	auto *query = new QLineEdit(filter->text());
@@ -279,70 +354,140 @@ void SongsTab::searchOnline()
 	layout->addWidget(state);
 	layout->addWidget(import);
 
-	const auto search = [this, query, results, lyrics, state]() {
-		if (query->text().trimmed().isEmpty()) {
+	const QPointer<QListWidget> list(results);
+	const QPointer<QLabel> label(state);
+	const QPointer<QPlainTextEdit> view(lyrics);
+
+	/* Titles already listed, whatever their source. */
+	const auto seen = std::make_shared<QSet<QString>>();
+	const auto addItem = [list, seen](const QString &title, const QString &artist, const QString &words) {
+		const QString id = Bible::normalise(title + QLatin1Char(' ') + artist);
+		if (!list || seen->contains(id)) {
+			return;
+		}
+		seen->insert(id);
+		auto *item = new QListWidgetItem(QStringLiteral("%1 : %2").arg(title, artist), list);
+		item->setData(Qt::UserRole, title);
+		item->setData(Qt::UserRole + 1, words);
+		item->setData(Qt::UserRole + 2, artist);
+	};
+
+	const auto search = [this, query, results, lyrics, state, list, label, seen, addItem]() {
+		const QString words = query->text().trimmed();
+		if (words.isEmpty()) {
 			return;
 		}
 		results->clear();
 		lyrics->clear();
+		seen->clear();
 		state->setText(neraText("Nera.Searching"));
+		const auto pending = std::make_shared<int>(2); /* lrclib, web search */
+		const auto failure = std::make_shared<QString>();
+		const auto finish = [list, label, pending, failure]() {
+			if (--*pending > 0 || !list || !label) {
+				return;
+			}
+			if (!failure->isEmpty() && list->count() == 0) {
+				label->setText(neraText("Nera.NetworkError") + QLatin1Char('\n') + *failure);
+			} else {
+				label->setText(neraText("Nera.Results").arg(list->count()));
+			}
+		};
+		/* Songs of lrclib that match words of the title or artist; shows them as they come. */
+		const auto lookUp = [this, addItem](const QString &text, int most, const std::function<void()> &done) {
+			curlGet(this, QStringLiteral("https://lrclib.net/api/search"), {{QStringLiteral("q"), text}}, QString(),
+				[addItem, most, done](bool ok, const QByteArray &body, const QString &) {
+					if (ok) {
+						int added = 0;
+						for (const QJsonValue value : QJsonDocument::fromJson(body).array()) {
+							const QJsonObject song = value.toObject();
+							const QString lyricsText = song.value("plainLyrics").toString();
+							if (!lyricsText.isEmpty() && added < most) {
+								addItem(song.value("trackName").toString(),
+									song.value("artistName").toString(), lyricsText);
+								added++;
+							}
+						}
+					}
+					done();
+				});
+		};
 
-		/* The system's curl does the secure request: the Qt shipped with OBS has no TLS on every system. */
-		auto *process = new QProcess(this);
-		const QPointer<QListWidget> list(results);
-		const QPointer<QLabel> label(state);
-		connect(process, &QProcess::finished, this, [process, list, label](int code, QProcess::ExitStatus) {
-			process->deleteLater();
-			if (!list || !label) {
-				return;
-			}
-			if (code != 0) {
-				label->setText(neraText("Nera.NetworkError") + QLatin1Char('\n') +
-					       QString::fromUtf8(process->readAllStandardError()).trimmed());
-				return;
-			}
-			const QByteArray body = process->readAllStandardOutput();
-			const QJsonArray found = QJsonDocument::fromJson(body).array();
-			for (const QJsonValue value : found) {
-				const QJsonObject song = value.toObject();
-				const QString words = song.value("plainLyrics").toString();
-				if (words.isEmpty()) {
-					continue;
+		lookUp(words, 30, [finish, failure]() { finish(); });
+		/* The words of a song are not searchable in lrclib: ask the web which songs they belong to. */
+		curlGet(this, QStringLiteral("https://html.duckduckgo.com/html/"),
+			{{QStringLiteral("q"), QStringLiteral("paroles ") + words + QStringLiteral(" chant")}}, QString(),
+			[lookUp, finish, failure, pending](bool ok, const QByteArray &body, const QString &error) {
+				if (!ok) {
+					*failure = error;
+					finish();
+					return;
 				}
-				auto *item = new QListWidgetItem(
-					QStringLiteral("%1 : %2").arg(song.value("trackName").toString(),
-								      song.value("artistName").toString()),
-					list);
-				item->setData(Qt::UserRole, song.value("trackName").toString());
-				item->setData(Qt::UserRole + 1, words);
-			}
-			label->setText(neraText("Nera.Results").arg(list->count()));
-		});
-		connect(process, &QProcess::errorOccurred, this, [process, label](QProcess::ProcessError error) {
-			/* Only when curl could not be started; other failures end in finished(). */
-			if (error == QProcess::FailedToStart && label) {
-				label->setText(neraText("Nera.NoCurl"));
-				process->deleteLater();
-			}
-		});
-		process->start(QStringLiteral("curl"), {QStringLiteral("-sS"), QStringLiteral("-f"), QStringLiteral("-L"),
-							QStringLiteral("--max-time"), QStringLiteral("15"),
-							QStringLiteral("-A"), QStringLiteral("NERA OBS plugin"),
-							QStringLiteral("-G"), QStringLiteral("--data-urlencode"),
-							QStringLiteral("q=") + query->text().trimmed(),
-							QStringLiteral("https://lrclib.net/api/search")});
+				const QStringList guesses = songGuesses(QString::fromUtf8(body));
+				*pending += static_cast<int>(guesses.size());
+				for (const QString &guess : guesses) {
+					lookUp(guess, 2, [finish]() { finish(); });
+				}
+				finish();
+			});
 	};
-	const auto add = [this, results, state]() {
-		if (const QListWidgetItem *item = results->currentItem()) {
-			addSong(item->data(Qt::UserRole).toString(), item->data(Qt::UserRole + 1).toString());
-			state->setText(neraText("Nera.SongAdded"));
+
+	/* A suggestion has no words yet: they are fetched when it is selected. */
+	const auto select = [this, lyrics, view, label](QListWidgetItem *item) {
+		lyrics->setPlainText(item ? item->data(Qt::UserRole + 1).toString() : QString());
+		if (!item || !item->data(Qt::UserRole + 1).toString().isEmpty()) {
+			return;
 		}
+		const QString title = item->data(Qt::UserRole).toString();
+		const QString artist = item->data(Qt::UserRole + 2).toString();
+		lyrics->setPlainText(neraText("Nera.Searching"));
+		const QPointer<QListWidget> owner(item->listWidget());
+		curlGet(this, QStringLiteral("https://lrclib.net/api/search"),
+			{{QStringLiteral("track_name"), title}, {QStringLiteral("artist_name"), artist}}, QString(),
+			[owner, view, label, title, artist](bool ok, const QByteArray &body, const QString &error) {
+				if (!owner || !view) {
+					return;
+				}
+				QString found;
+				if (ok) {
+					for (const QJsonValue value : QJsonDocument::fromJson(body).array()) {
+						found = value.toObject().value("plainLyrics").toString();
+						if (!found.isEmpty()) {
+							break;
+						}
+					}
+				}
+				/* Find the item again: the list may have changed meanwhile. */
+				for (int i = 0; i < owner->count(); i++) {
+					QListWidgetItem *entry = owner->item(i);
+					if (entry->data(Qt::UserRole).toString() == title &&
+					    entry->data(Qt::UserRole + 2).toString() == artist) {
+						entry->setData(Qt::UserRole + 1, found);
+						if (owner->currentItem() == entry) {
+							view->setPlainText(found.isEmpty() ? (ok ? neraText("Nera.NoLyrics") : error)
+											  : found);
+						}
+					}
+				}
+			});
+	};
+
+	const auto add = [this, results, state]() {
+		const QListWidgetItem *item = results->currentItem();
+		if (!item) {
+			return;
+		}
+		const QString words = item->data(Qt::UserRole + 1).toString();
+		if (words.isEmpty()) {
+			state->setText(neraText("Nera.NoLyrics"));
+			return;
+		}
+		addSong(item->data(Qt::UserRole).toString(), words);
+		state->setText(neraText("Nera.SongAdded"));
 	};
 	connect(go, &QPushButton::clicked, &dialog, search);
 	connect(query, &QLineEdit::returnPressed, &dialog, search);
-	connect(results, &QListWidget::currentItemChanged, &dialog, [lyrics](QListWidgetItem *item) {
-		lyrics->setPlainText(item ? item->data(Qt::UserRole + 1).toString() : QString());
-	});
+	connect(results, &QListWidget::currentItemChanged, &dialog, select);
 	connect(import, &QPushButton::clicked, &dialog, add);
 	query->setFocus();
 	dialog.exec();

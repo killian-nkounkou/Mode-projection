@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QList>
+#include <functional>
 #include <QWidget>
 
 class QListWidget;
@@ -38,6 +40,9 @@ signals:
 
 private:
 	void set(const char *key, const QJsonValue &value);
+	void applyTheme(const QJsonObject &theme);
+
+	QList<std::function<void()>> refreshers; /* put the controls back in line with the style */
 
 	QJsonObject current;
 };

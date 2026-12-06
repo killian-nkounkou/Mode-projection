@@ -27,6 +27,7 @@
 #include <QSpinBox>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
+#include <QUrl>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextEdit>
@@ -535,7 +536,7 @@ void NeraDock::showOnAir()
 		flush(range.first, normal);
 		flush(range.second, marked);
 	}
-	flush(text.size(), normal);
+	flush(static_cast<int>(text.size()), normal);
 }
 
 /* Select words in the box, press the button: they are highlighted on screen;
@@ -604,6 +605,15 @@ void NeraDock::send()
 	}
 	QJsonObject style = stylePanel->style();
 	style["mode"] = projection ? "projection" : "live";
+	/* The page runs in a browser source: local files are reached as http://absolute/<path>. */
+	const QString image = style.value("backImage").toString();
+	if (!image.isEmpty() && QFileInfo::exists(image)) {
+		QString path = QUrl::fromLocalFile(image).toString().mid(7);
+		if (path.size() > 2 && path.at(0) == QLatin1Char('/') && path.at(2) == QLatin1Char(':')) {
+			path.remove(0, 1); /* Windows: "/C:/..." */
+		}
+		style["backImageUrl"] = QStringLiteral("http://absolute/") + path;
+	}
 	Outgoing out{style, cleared ? "nera-clear" : (live.isEmpty() ? nullptr : "nera-show"), detail, projection};
 	obs_enum_sources(
 		[](void *param, obs_source_t *source) {

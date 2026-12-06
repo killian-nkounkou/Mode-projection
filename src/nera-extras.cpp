@@ -6,6 +6,10 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QFontComboBox>
+#include <QSignalBlocker>
+#include <QPair>
+#include <QGroupBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QJsonArray>
 #include <QListWidget>
@@ -67,16 +71,60 @@ void SetList::save() const
 	neraWriteJson("setlist.json", QJsonDocument(entries));
 }
 
+namespace {
+
+QJsonObject defaultStyle()
+{
+	return {{"font", "Helvetica"},      {"size", 100},           {"color", "#ffffff"},   {"bold", true},
+		{"italic", false},          {"upper", false},        {"align", "center"},    {"spacing", 130},
+		{"valign", "middle"},       {"margin", 6},           {"shadow", "soft"},     {"outline", 0},
+		{"animation", "fade"},      {"textBack", false},     {"textBackColor", "#000000"},
+		{"textBackOpacity", 55},    {"textRadius", 12},      {"showRef", true},      {"refSize", 100},
+		{"refColor", "#d9d9d9"},    {"refBold", true},       {"refPos", "below"},    {"refBack", false},
+		{"refBackColor", "#c8a24a"}, {"refBackOpacity", 100}, {"refRadius", 50},      {"backType", "color"},
+		{"backColor", "#000000"},   {"backColor2", "#1c2a4a"}, {"backImage", ""},    {"backDim", 40}};
+}
+
+/* Ready-made looks: one click, nothing to understand. */
+struct Theme {
+	const char *key;
+	QJsonObject values;
+};
+
+QList<Theme> themes()
+{
+	return {
+		{"Nera.ThemeClassic", {}},
+		{"Nera.ThemeNight",
+		 {{"backType", "gradient"}, {"backColor", "#0b1d3a"}, {"backColor2", "#24508f"}, {"font", "Georgia"},
+		  {"bold", false}, {"refBack", true}, {"refBackColor", "#d4af37"}, {"refColor", "#1a1a1a"},
+		  {"shadow", "soft"}}},
+		{"Nera.ThemeWarm",
+		 {{"backType", "gradient"}, {"backColor", "#3b1f1a"}, {"backColor2", "#8a4a30"}, {"font", "Georgia"},
+		  {"color", "#fff6e8"}, {"bold", false}, {"refBack", true}, {"refBackColor", "#f2c46d"},
+		  {"refColor", "#3b1f1a"}}},
+		{"Nera.ThemeLight",
+		 {{"backType", "color"}, {"backColor", "#f7f4ee"}, {"color", "#222222"}, {"shadow", "none"},
+		  {"refBack", true}, {"refBackColor", "#2f4f7f"}, {"refColor", "#ffffff"}}},
+		{"Nera.ThemeVideo",
+		 {{"backType", "none"}, {"textBack", true}, {"textBackColor", "#000000"}, {"textBackOpacity", 60},
+		  {"shadow", "strong"}, {"refBack", true}, {"refBackColor", "#000000"}, {"refBackOpacity", 60},
+		  {"refColor", "#ffffff"}}},
+	};
+}
+
+} // namespace
+
 StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 {
-	current = {{"font", "Helvetica"},    {"size", 100},         {"color", "#ffffff"}, {"bold", false},
-		   {"align", "center"},      {"background", false}, {"backColor", "#000000"},
-		   {"animation", "fade"},    {"italic", false},     {"upper", false},     {"spacing", 130},
-		   {"valign", "middle"},     {"margin", 6},         {"shadow", "soft"},   {"outline", 0},
-		   {"showRef", true},        {"refSize", 100},      {"refColor", "#d9d9d9"}};
+	current = defaultStyle();
 	const QJsonObject saved = neraReadJson("screen-style.json").object();
 	for (auto it = saved.begin(); it != saved.end(); ++it) {
 		current.insert(it.key(), it.value());
+	}
+	/* Before the themes: "background" was a simple tick box. */
+	if (saved.contains("background") && !saved.contains("backType")) {
+		current.insert("backType", saved.value("background").toBool() ? "color" : "none");
 	}
 
 	auto *outer = new QVBoxLayout(this);
@@ -87,121 +135,176 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	auto *inner = new QWidget();
 	scroll->setWidget(inner);
 	outer->addWidget(scroll);
-	auto *form = new QFormLayout(inner);
-	auto *font = new QFontComboBox();
-	font->setCurrentFont(QFont(current.value("font").toString()));
-	font->setMinimumContentsLength(10);
-	auto *size = new QSpinBox();
-	size->setRange(40, 200);
-	size->setSuffix(QStringLiteral(" %"));
-	size->setValue(current.value("size").toInt());
-	auto *bold = new QCheckBox();
-	bold->setChecked(current.value("bold").toBool());
-	auto *align = new QComboBox();
-	align->addItem(neraText("LT.Left"), "left");
-	align->addItem(neraText("LT.Center"), "center");
-	align->addItem(neraText("LT.Right"), "right");
-	align->setCurrentIndex(align->findData(current.value("align").toString()));
-	auto *color = new QPushButton(current.value("color").toString());
-	auto *background = new QCheckBox();
-	background->setChecked(current.value("background").toBool());
-	auto *backColor = new QPushButton(current.value("backColor").toString());
-	auto *animation = new QComboBox();
-	animation->addItem(neraText("Nera.AnimNone"), "none");
-	animation->addItem(neraText("Nera.AnimFade"), "fade");
-	animation->addItem(neraText("Nera.AnimRise"), "rise");
-	animation->setCurrentIndex(animation->findData(current.value("animation").toString()));
+	auto *column = new QVBoxLayout(inner);
 
-	auto *italic = new QCheckBox();
-	italic->setChecked(current.value("italic").toBool());
-	auto *upper = new QCheckBox();
-	upper->setChecked(current.value("upper").toBool());
-	auto *spacing = new QSpinBox();
-	spacing->setRange(90, 220);
-	spacing->setSuffix(QStringLiteral(" %"));
-	spacing->setValue(current.value("spacing").toInt());
-	auto *valign = new QComboBox();
-	valign->addItem(neraText("Nera.Top"), "top");
-	valign->addItem(neraText("Nera.Middle"), "middle");
-	valign->addItem(neraText("Nera.Bottom"), "bottom");
-	valign->setCurrentIndex(valign->findData(current.value("valign").toString()));
-	auto *margin = new QSpinBox();
-	margin->setRange(0, 25);
-	margin->setSuffix(QStringLiteral(" %"));
-	margin->setValue(current.value("margin").toInt());
-	auto *shadow = new QComboBox();
-	shadow->addItem(neraText("Nera.AnimNone"), "none");
-	shadow->addItem(neraText("Nera.Soft"), "soft");
-	shadow->addItem(neraText("Nera.Strong"), "strong");
-	shadow->setCurrentIndex(shadow->findData(current.value("shadow").toString()));
-	auto *outline = new QSpinBox();
-	outline->setRange(0, 12);
-	outline->setSuffix(QStringLiteral(" px"));
-	outline->setValue(current.value("outline").toInt());
-	auto *showRef = new QCheckBox();
-	showRef->setChecked(current.value("showRef").toBool());
-	auto *refSize = new QSpinBox();
-	refSize->setRange(40, 200);
-	refSize->setSuffix(QStringLiteral(" %"));
-	refSize->setValue(current.value("refSize").toInt());
-	auto *refColor = new QPushButton(current.value("refColor").toString());
-
-	form->addRow(neraText("LT.Font"), font);
-	form->addRow(neraText("LT.Size"), size);
-	form->addRow(neraText("LT.Bold"), bold);
-	form->addRow(neraText("LT.Align"), align);
-	form->addRow(neraText("LT.Color"), color);
-	form->addRow(neraText("Nera.Background"), background);
-	form->addRow(neraText("Nera.BackColor"), backColor);
-	form->addRow(neraText("Nera.Italic"), italic);
-	form->addRow(neraText("Nera.Upper"), upper);
-	form->addRow(neraText("Nera.Spacing"), spacing);
-	form->addRow(neraText("Nera.VAlign"), valign);
-	form->addRow(neraText("Nera.Margin"), margin);
-	form->addRow(neraText("Nera.Shadow"), shadow);
-	form->addRow(neraText("Nera.Outline"), outline);
-	form->addRow(neraText("Nera.ShowRef"), showRef);
-	form->addRow(neraText("Nera.RefSize"), refSize);
-	form->addRow(neraText("Nera.RefColor"), refColor);
-	form->addRow(neraText("Nera.Animation"), animation);
-
-	connect(font, &QFontComboBox::currentFontChanged, this,
-		[this](const QFont &value) { set("font", value.family()); });
-	connect(size, &QSpinBox::valueChanged, this, [this](int value) { set("size", value); });
-	connect(bold, &QCheckBox::toggled, this, [this](bool value) { set("bold", value); });
-	connect(background, &QCheckBox::toggled, this, [this](bool value) { set("background", value); });
-	connect(align, &QComboBox::currentIndexChanged, this,
-		[this, align]() { set("align", align->currentData().toString()); });
-	connect(animation, &QComboBox::currentIndexChanged, this,
-		[this, animation]() { set("animation", animation->currentData().toString()); });
-	connect(italic, &QCheckBox::toggled, this, [this](bool value) { set("italic", value); });
-	connect(upper, &QCheckBox::toggled, this, [this](bool value) { set("upper", value); });
-	connect(showRef, &QCheckBox::toggled, this, [this](bool value) { set("showRef", value); });
-	connect(spacing, &QSpinBox::valueChanged, this, [this](int value) { set("spacing", value); });
-	connect(margin, &QSpinBox::valueChanged, this, [this](int value) { set("margin", value); });
-	connect(outline, &QSpinBox::valueChanged, this, [this](int value) { set("outline", value); });
-	connect(refSize, &QSpinBox::valueChanged, this, [this](int value) { set("refSize", value); });
-	connect(valign, &QComboBox::currentIndexChanged, this,
-		[this, valign]() { set("valign", valign->currentData().toString()); });
-	connect(shadow, &QComboBox::currentIndexChanged, this,
-		[this, shadow]() { set("shadow", shadow->currentData().toString()); });
-	const auto pick = [this](QPushButton *target, const char *key) {
-		connect(target, &QPushButton::clicked, this, [this, target, key]() {
-			const QColor chosen = QColorDialog::getColor(QColor(current.value(key).toString()), this);
-			if (chosen.isValid()) {
-				target->setText(chosen.name());
-				set(key, chosen.name());
-			}
+	/* One small helper per kind of control; each one registers how to refresh itself. */
+	QFormLayout *form = nullptr;
+	const auto section = [&](const char *key) {
+		auto *box = new QGroupBox(neraText(key));
+		form = new QFormLayout(box);
+		column->addWidget(box);
+	};
+	const auto check = [&](const char *label, const char *key) {
+		auto *box = new QCheckBox();
+		form->addRow(neraText(label), box);
+		connect(box, &QCheckBox::toggled, this, [this, key](bool value) { set(key, value); });
+		refreshers.append([this, box, key]() {
+			const QSignalBlocker block(box);
+			box->setChecked(current.value(key).toBool());
 		});
 	};
-	pick(color, "color");
-	pick(backColor, "backColor");
-	pick(refColor, "refColor");
+	const auto spin = [&](const char *label, const char *key, int low, int high, const char *suffix) {
+		auto *box = new QSpinBox();
+		box->setRange(low, high);
+		box->setSuffix(QString::fromUtf8(suffix));
+		form->addRow(neraText(label), box);
+		connect(box, &QSpinBox::valueChanged, this, [this, key](int value) { set(key, value); });
+		refreshers.append([this, box, key]() {
+			const QSignalBlocker block(box);
+			box->setValue(current.value(key).toInt());
+		});
+	};
+	const auto choice = [&](const char *label, const char *key, QList<QPair<const char *, const char *>> items) {
+		auto *box = new QComboBox();
+		for (const auto &item : items) {
+			box->addItem(neraText(item.first), item.second);
+		}
+		form->addRow(neraText(label), box);
+		connect(box, &QComboBox::currentIndexChanged, this,
+			[this, box, key]() { set(key, box->currentData().toString()); });
+		refreshers.append([this, box, key]() {
+			const QSignalBlocker block(box);
+			box->setCurrentIndex(qMax(0, box->findData(current.value(key).toString())));
+		});
+	};
+	const auto color = [&](const char *label, const char *key) {
+		auto *button = new QPushButton();
+		form->addRow(neraText(label), button);
+		connect(button, &QPushButton::clicked, this, [this, button, key]() {
+			const QColor chosen = QColorDialog::getColor(QColor(current.value(key).toString()), this);
+			if (chosen.isValid()) {
+				set(key, chosen.name());
+			}
+			Q_UNUSED(button);
+		});
+		/* The button shows the colour itself. */
+		refreshers.append([this, button, key]() {
+			const QString value = current.value(key).toString();
+			button->setText(value);
+			const QColor c(value);
+			button->setStyleSheet(QStringLiteral("background:%1;color:%2;")
+						      .arg(value, c.lightness() > 140 ? "#000" : "#fff"));
+		});
+	};
+
+	/* Themes */
+	{
+		auto *box = new QGroupBox(neraText("Nera.Themes"));
+		auto *themeLayout = new QHBoxLayout(box);
+		auto *themeBox = new QComboBox();
+		themeBox->addItem(neraText("Nera.ThemeChoose"));
+		for (const Theme &theme : themes()) {
+			themeBox->addItem(neraText(theme.key));
+		}
+		themeLayout->addWidget(themeBox, 1);
+		column->addWidget(box);
+		connect(themeBox, &QComboBox::activated, this, [this, themeBox](int index) {
+			if (index > 0) {
+				applyTheme(themes().at(index - 1).values);
+				themeBox->setCurrentIndex(0);
+			}
+		});
+	}
+
+	section("Nera.SecText");
+	{
+		auto *font = new QFontComboBox();
+		font->setMinimumContentsLength(10);
+		form->addRow(neraText("LT.Font"), font);
+		connect(font, &QFontComboBox::currentFontChanged, this,
+			[this](const QFont &value) { set("font", value.family()); });
+		refreshers.append([this, font]() {
+			const QSignalBlocker block(font);
+			font->setCurrentFont(QFont(current.value("font").toString()));
+		});
+	}
+	spin("LT.Size", "size", 40, 200, " %");
+	color("LT.Color", "color");
+	check("LT.Bold", "bold");
+	check("Nera.Italic", "italic");
+	check("Nera.Upper", "upper");
+	choice("LT.Align", "align", {{"LT.Left", "left"}, {"LT.Center", "center"}, {"LT.Right", "right"}});
+	spin("Nera.Spacing", "spacing", 90, 220, " %");
+	choice("Nera.VAlign", "valign", {{"Nera.Top", "top"}, {"Nera.Middle", "middle"}, {"Nera.Bottom", "bottom"}});
+	spin("Nera.Margin", "margin", 0, 25, " %");
+	choice("Nera.Shadow", "shadow", {{"Nera.AnimNone", "none"}, {"Nera.Soft", "soft"}, {"Nera.Strong", "strong"}});
+	spin("Nera.Outline", "outline", 0, 12, " px");
+	check("Nera.TextBack", "textBack");
+	color("Nera.TextBackColor", "textBackColor");
+	spin("Nera.Opacity", "textBackOpacity", 0, 100, " %");
+	spin("Nera.Rounded", "textRadius", 0, 50, "");
+
+	section("Nera.SecRef");
+	check("Nera.ShowRef", "showRef");
+	spin("Nera.RefSize", "refSize", 40, 220, " %");
+	color("Nera.RefColor", "refColor");
+	check("LT.Bold", "refBold");
+	choice("Nera.RefPos", "refPos", {{"Nera.Below", "below"}, {"Nera.Above", "above"}});
+	check("Nera.RefBack", "refBack");
+	color("Nera.RefBackColor", "refBackColor");
+	spin("Nera.Opacity", "refBackOpacity", 0, 100, " %");
+	spin("Nera.Rounded", "refRadius", 0, 50, "");
+
+	section("Nera.SecBack");
+	choice("Nera.BackType", "backType",
+	       {{"Nera.BackNone", "none"}, {"Nera.BackColorOnly", "color"}, {"Nera.BackGradient", "gradient"},
+		{"Nera.BackImage", "image"}});
+	color("Nera.BackColor", "backColor");
+	color("Nera.BackColor2", "backColor2");
+	{
+		auto *pick = new QPushButton(neraText("Nera.ChooseImage"));
+		form->addRow(neraText("Nera.BackImage"), pick);
+		connect(pick, &QPushButton::clicked, this, [this]() {
+			const QString file = QFileDialog::getOpenFileName(this, neraText("Nera.ChooseImage"), QString(),
+									  QStringLiteral("Images (*.png *.jpg *.jpeg *.webp *.gif)"));
+			if (!file.isEmpty()) {
+				current.insert("backImage", file);
+				set("backType", "image");
+			}
+		});
+	}
+	spin("Nera.Dim", "backDim", 0, 90, " %");
+	choice("Nera.Animation", "animation",
+	       {{"Nera.AnimNone", "none"}, {"Nera.AnimFade", "fade"}, {"Nera.AnimRise", "rise"}});
+	column->addStretch();
+
+	for (const auto &refresh : refreshers) {
+		refresh();
+	}
+}
+
+/* A theme only changes what it names; the rest goes back to the defaults. */
+void StylePanel::applyTheme(const QJsonObject &theme)
+{
+	const QJsonObject keep = {{"font", current.value("font")},
+				  {"size", current.value("size")},
+				  {"backImage", current.value("backImage")}};
+	current = defaultStyle();
+	for (auto it = keep.begin(); it != keep.end(); ++it) {
+		current.insert(it.key(), it.value());
+	}
+	for (auto it = theme.begin(); it != theme.end(); ++it) {
+		current.insert(it.key(), it.value());
+	}
+	set("theme", true);
 }
 
 void StylePanel::set(const char *key, const QJsonValue &value)
 {
 	current.insert(key, value);
+	for (const auto &refresh : refreshers) {
+		refresh();
+	}
 	neraWriteJson("screen-style.json", QJsonDocument(current));
 	emit changed();
 }
