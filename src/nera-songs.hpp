@@ -6,7 +6,6 @@
 
 class QLineEdit;
 class QListWidget;
-class QNetworkAccessManager;
 class QSpinBox;
 
 /* Song library: search, edit, import online, and project page by page. */
@@ -38,7 +37,6 @@ private:
 	void save() const;
 
 	QJsonArray songs; /* {"id", "title", "lyrics"} */
-	QNetworkAccessManager *network = nullptr;
 	QLineEdit *filter = nullptr;
 	QListWidget *songList = nullptr;
 	QSpinBox *linesBox = nullptr;

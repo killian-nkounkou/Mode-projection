@@ -104,6 +104,20 @@ window.addEventListener('nera-style', event => {
   const wasLive = live;
   live = style.mode === 'live';
   const family = String(style.font).replace(/["\\]/g, '');
+  const shadows = { none: 'none', soft: '0 2px 6px rgba(0, 0, 0, 0.6)', strong: '0 0 6px #000, 0 3px 10px #000, 0 0 18px #000' };
+  Object.assign(textEl.style, {
+    fontStyle: style.italic ? 'italic' : 'normal',
+    textTransform: style.upper ? 'uppercase' : 'none',
+    lineHeight: String(style.spacing / 100),
+    webkitTextStroke: style.outline ? `${style.outline}px #000` : '0',
+    paintOrder: 'stroke fill',
+  });
+  referenceEl.style.display = style.showRef ? '' : 'none';
+  referenceEl.style.color = style.refColor;
+  referenceEl.style.fontSize = `${3.2 * style.refSize / 100}vw`;
+  page.style.textShadow = shadows[style.shadow] || shadows.soft;
+  page.style.inset = `${style.margin * 0.8}% ${style.margin}%`;
+  page.style.justifyContent = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[style.valign] || 'center';
   Object.assign(page.style, {
     fontFamily: `"${family}", Helvetica, Arial, sans-serif`,
     fontWeight: style.bold ? '700' : '400',

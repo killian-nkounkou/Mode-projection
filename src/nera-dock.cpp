@@ -4,6 +4,7 @@
 #include "nera-common.hpp"
 #include "nera-extras.hpp"
 #include "nera-songs.hpp"
+#include "stage-scene.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -133,7 +134,16 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 
 	info = new QLabel();
 	info->setWordWrap(true);
-	layout->addWidget(info);
+	backButton = new QPushButton(tr_("Nera.BackToResults"));
+	backButton->hide();
+	auto *infoRow = new QHBoxLayout();
+	infoRow->addWidget(info, 1);
+	infoRow->addWidget(backButton);
+	layout->addLayout(infoRow);
+	connect(backButton, &QPushButton::clicked, this, [this]() {
+		backButton->hide();
+		showResults(lastFound);
+	});
 
 	list = new QListWidget();
 	list->setWordWrap(true);
@@ -329,6 +339,7 @@ void NeraDock::showChapter(int selectVerse)
 		return;
 	}
 	searching = false;
+	backButton->hide();
 	info->clear();
 	list->clear();
 
@@ -354,6 +365,8 @@ void NeraDock::showChapter(int selectVerse)
 void NeraDock::showResults(const QList<int> &found)
 {
 	searching = true;
+	lastFound = found;
+	backButton->hide();
 	list->clear();
 	for (const int i : found) {
 		const Bible::Verse &verse = bible.verses().at(i);
@@ -416,6 +429,28 @@ void NeraDock::project(QListWidgetItem *item)
 	}
 	const Bible::Verse &verse = bible.verses().at(index);
 	put(verse.text, bible.reference(verse));
+	/* A verse found by its words is shown in its chapter, so that the reading can go on. */
+	if (searching) {
+		showContext(index);
+	}
+}
+
+/* Shows the chapter of a verse, with the verse selected. */
+void NeraDock::showContext(int verseIndex)
+{
+	const Bible::Verse &verse = bible.verses().at(verseIndex);
+	{
+		const QSignalBlocker blockBook(bookBox);
+		const QSignalBlocker blockChapter(chapterBox);
+		bookBox->setCurrentIndex(verse.book);
+		chapterBox->setRange(1, qMax(1, bible.books().at(verse.book).chapters));
+		chapterBox->setValue(verse.chapter);
+	}
+	const QList<int> results = lastFound;
+	showChapter(verseIndex);
+	lastFound = results;
+	backButton->setVisible(!results.isEmpty());
+	list->setFocus();
 }
 
 void NeraDock::put(const QString &text, const QString &reference)
@@ -611,7 +646,14 @@ void NeraDock::addToScene(bool lowerThird)
 		return;
 	}
 
-	const QByteArray name = tr_(lowerThird ? "Nera.LowerThirdSource" : "Nera.ScreenSource").toUtf8();
+	/* The stage display gets a source of its own, so that resizing or filtering it
+	 * never changes what the program shows. */
+	const bool stage = QString::fromUtf8(obs_source_get_name(sceneSource)) == StageScene::sceneName();
+	QString sourceName = tr_(lowerThird ? "Nera.LowerThirdSource" : "Nera.ScreenSource");
+	if (stage) {
+		sourceName += QStringLiteral(" - ") + tr_("Nera.StageSuffix");
+	}
+	const QByteArray name = sourceName.toUtf8();
 	if (obs_scene_find_source(scene, name.constData())) {
 		info->setText(tr_("Nera.AlreadyThere"));
 		return;

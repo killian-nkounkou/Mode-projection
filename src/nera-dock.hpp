@@ -43,6 +43,7 @@ private:
 	void loadBible(const QString &fileName);
 	void showChapter(int selectVerse = -1);
 	void showResults(const QList<int> &found);
+	void showContext(int verseIndex);
 	void queryChanged();
 	void querySubmitted();
 	void project(QListWidgetItem *item);
@@ -66,6 +67,8 @@ private:
 	QList<QPair<int, int>> marks; /* highlighted ranges of the plain text */
 	QTextEdit *view = nullptr;
 	bool cleared = false;
+	QList<int> lastFound; /* results of the last search, to come back to them */
+	QPushButton *backButton = nullptr;
 	bool searching = false; /* the list shows search results */
 
 	QTimer resend;

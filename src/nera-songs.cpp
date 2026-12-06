@@ -5,21 +5,20 @@
 #include <QBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QUrlQuery>
 #include <QUuid>
 
 #include <algorithm>
@@ -59,7 +58,7 @@ QStringList SongsTab::paginate(const QString &lyrics, int lines)
 	return pages;
 }
 
-SongsTab::SongsTab(QWidget *parent) : QWidget(parent), network(new QNetworkAccessManager(this))
+SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 {
 	const QJsonObject library = neraReadJson("songs.json").object();
 	songs = library.value("songs").toArray();
@@ -284,34 +283,26 @@ void SongsTab::searchOnline()
 		if (query->text().trimmed().isEmpty()) {
 			return;
 		}
-		QUrl url(QStringLiteral("https://lrclib.net/api/search"));
-		QUrlQuery parameters;
-		parameters.addQueryItem(QStringLiteral("q"),
-					QString::fromLatin1(QUrl::toPercentEncoding(query->text().trimmed())));
-		url.setQuery(parameters);
-		QNetworkRequest request(url);
-		request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NERA OBS plugin"));
-		request.setTransferTimeout(15000);
-
 		results->clear();
 		lyrics->clear();
 		state->setText(neraText("Nera.Searching"));
 
-		QNetworkReply *reply = network->get(request);
-		/* The dialog may be closed before the answer arrives. */
+		/* The system's curl does the secure request: the Qt shipped with OBS has no TLS on every system. */
+		auto *process = new QProcess(this);
 		const QPointer<QListWidget> list(results);
 		const QPointer<QLabel> label(state);
-		connect(reply, &QNetworkReply::finished, this, [reply, list, label]() {
-			reply->deleteLater();
+		connect(process, &QProcess::finished, this, [process, list, label](int code, QProcess::ExitStatus) {
+			process->deleteLater();
 			if (!list || !label) {
 				return;
 			}
-			if (reply->error() != QNetworkReply::NoError) {
+			if (code != 0) {
 				label->setText(neraText("Nera.NetworkError") + QLatin1Char('\n') +
-					       reply->errorString());
+					       QString::fromUtf8(process->readAllStandardError()).trimmed());
 				return;
 			}
-			const QJsonArray found = QJsonDocument::fromJson(reply->readAll()).array();
+			const QByteArray body = process->readAllStandardOutput();
+			const QJsonArray found = QJsonDocument::fromJson(body).array();
 			for (const QJsonValue value : found) {
 				const QJsonObject song = value.toObject();
 				const QString words = song.value("plainLyrics").toString();
@@ -327,6 +318,19 @@ void SongsTab::searchOnline()
 			}
 			label->setText(neraText("Nera.Results").arg(list->count()));
 		});
+		connect(process, &QProcess::errorOccurred, this, [process, label](QProcess::ProcessError error) {
+			/* Only when curl could not be started; other failures end in finished(). */
+			if (error == QProcess::FailedToStart && label) {
+				label->setText(neraText("Nera.NoCurl"));
+				process->deleteLater();
+			}
+		});
+		process->start(QStringLiteral("curl"), {QStringLiteral("-sS"), QStringLiteral("-f"), QStringLiteral("-L"),
+							QStringLiteral("--max-time"), QStringLiteral("15"),
+							QStringLiteral("-A"), QStringLiteral("NERA OBS plugin"),
+							QStringLiteral("-G"), QStringLiteral("--data-urlencode"),
+							QStringLiteral("q=") + query->text().trimmed(),
+							QStringLiteral("https://lrclib.net/api/search")});
 	};
 	const auto add = [this, results, state]() {
 		if (const QListWidgetItem *item = results->currentItem()) {
