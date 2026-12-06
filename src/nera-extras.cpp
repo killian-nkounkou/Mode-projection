@@ -27,7 +27,7 @@ SetList::SetList(QWidget *parent) : QWidget(parent)
 	actions->addWidget(clear);
 	layout->addLayout(actions);
 
-	for (const auto &value : neraReadJson("setlist.json").array()) {
+	for (const QJsonValue value : neraReadJson("setlist.json").array()) {
 		append(value.toObject());
 	}
 

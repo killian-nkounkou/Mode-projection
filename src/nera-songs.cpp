@@ -140,7 +140,7 @@ void SongsTab::refreshSongs(const QString &select)
 	const QString wanted = Bible::normalise(filter->text());
 
 	QList<QJsonObject> found;
-	for (const auto &value : std::as_const(songs)) {
+	for (const QJsonValue value : std::as_const(songs)) {
 		const QJsonObject song = value.toObject();
 		if (wanted.isEmpty() ||
 		    Bible::normalise(song.value("title").toString() + QLatin1Char(' ') + song.value("lyrics").toString())
@@ -312,7 +312,7 @@ void SongsTab::searchOnline()
 				return;
 			}
 			const QJsonArray found = QJsonDocument::fromJson(reply->readAll()).array();
-			for (const auto &value : found) {
+			for (const QJsonValue value : found) {
 				const QJsonObject song = value.toObject();
 				const QString words = song.value("plainLyrics").toString();
 				if (words.isEmpty()) {
