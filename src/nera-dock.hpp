@@ -1,0 +1,84 @@
+#pragma once
+
+#include "bible.hpp"
+
+#include <QJsonObject>
+#include <QList>
+#include <QPair>
+#include <QTimer>
+#include <QWidget>
+
+class QComboBox;
+class QTabWidget;
+class SongsTab;
+class SetList;
+class StylePanel;
+class QPushButton;
+class QLabel;
+class QCheckBox;
+class QTextEdit;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+class QSpinBox;
+
+/* The NERA panel: Bible import, search and projection. What is projected goes
+ * to the NERA browser sources, which the panel can add to the current scene. */
+class NeraDock : public QWidget {
+	Q_OBJECT
+
+public:
+	explicit NeraDock(QWidget *parent = nullptr);
+
+	/* Stop talking to the sources while OBS unloads them. */
+	void pause();
+	void resume();
+
+	/* The full screen source shows in projection mode, the lower third in live mode. */
+	void setProjection(bool enabled);
+
+private:
+	void importBible();
+	void refreshBibleList(const QString &select);
+	void loadBible(const QString &fileName);
+	void showChapter(int selectVerse = -1);
+	void showResults(const QList<int> &found);
+	void queryChanged();
+	void querySubmitted();
+	void project(QListWidgetItem *item);
+	void put(const QString &text, const QString &reference);
+	void addVerseToList();
+	void openEntry(const QJsonObject &entry);
+	void clearOutput();
+	void send();
+	void showOnAir();
+	void go();
+	void toggleHighlight();
+	void addToScene(bool lowerThird);
+
+	Bible bible;
+	QJsonObject onAir;   /* what the text box shows */
+	QJsonObject live;    /* what the screen shows */
+	bool projection = false;
+	bool pending = false; /* shown in the box, not yet on screen */
+	QCheckBox *previewBox = nullptr;
+	QPushButton *goButton = nullptr;
+	QList<QPair<int, int>> marks; /* highlighted ranges of the plain text */
+	QTextEdit *view = nullptr;
+	bool cleared = false;
+	bool searching = false; /* the list shows search results */
+
+	QTimer resend;
+	QTimer typing;
+
+	QComboBox *bibleBox = nullptr;
+	QLineEdit *queryEdit = nullptr;
+	QComboBox *bookBox = nullptr;
+	QSpinBox *chapterBox = nullptr;
+	QLabel *info = nullptr;
+	QListWidget *list = nullptr;
+	QTabWidget *tabs = nullptr;
+	SongsTab *songs = nullptr;
+	SetList *setList = nullptr;
+	StylePanel *stylePanel = nullptr;
+};

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<!-- NERA, lower third. Fed by the plugin; style set in Tools > Lower Thirds.
+     GPL-2.0 or later. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lower Thirds</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #stage { position: absolute; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  #lower { position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s; }
+  #lower.visible { opacity: 1; }
+  #band, #reference, #text { position: absolute; box-sizing: border-box; overflow: hidden; }
+  #text { white-space: pre-line; overflow-wrap: break-word; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="lower">
+    <div id="band"></div>
+    <div id="reference"></div>
+    <div id="text"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const STYLE_KEY = 'lower_thirds_style';
+const FONT_MIN = 20;
+
+/* Used until a style is sent by the OBS editor. Units are pixels of 1920x1080. */
+const DEFAULT_STYLE = {
+  band: { x: 96, y: 736, w: 1728, h: 280, color: '#141414', opacity: 85, radius: 0 },
+  reference: { x: 136, y: 756, w: 1648, h: 44, font: 'Helvetica', size: 30, bold: true, color: '#d9d9d9', align: 'left' },
+  text: { x: 136, y: 810, w: 1648, h: 190, font: 'Helvetica', size: 52, bold: false, color: '#ffffff', align: 'left' },
+};
+
+const stage = document.getElementById('stage');
+const lower = document.getElementById('lower');
+const bandEl = document.getElementById('band');
+const referenceEl = document.getElementById('reference');
+const textEl = document.getElementById('text');
+
+let style = DEFAULT_STYLE;
+let demo = false;
+let shown = '';
+
+function fitStage() {
+  stage.style.transform = `scale(${window.innerWidth / 1920}, ${window.innerHeight / 1080})`;
+}
+
+/* The largest size, up to the chosen one, at which the text fits its box. */
+function fitText() {
+  for (let size = style.text.size; ; size -= 2) {
+    textEl.style.fontSize = `${size}px`;
+    if (textEl.scrollHeight <= style.text.h || size <= FONT_MIN) return;
+  }
+}
+
+function place(element, box) {
+  Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+}
+
+function font(element, box) {
+  Object.assign(element.style, {
+    fontFamily: `"${String(box.font).replace(/["\\]/g, '')}", Helvetica, Arial, sans-serif`,
+    fontSize: `${box.size}px`,
+    fontWeight: box.bold ? '700' : '400',
+    lineHeight: '1.25',
+    color: box.color,
+    textAlign: box.align,
+  });
+}
+
+function applyStyle(next) {
+  if (!next || !next.band || !next.reference || !next.text) return;
+  style = next;
+
+  place(bandEl, style.band);
+  bandEl.style.background = style.band.color;
+  bandEl.style.opacity = style.band.opacity / 100;
+  bandEl.style.borderRadius = `${style.band.radius}px`;
+
+  place(referenceEl, style.reference);
+  font(referenceEl, style.reference);
+  place(textEl, style.text);
+  font(textEl, style.text);
+  fitText();
+}
+
+function hide() {
+  shown = '';
+  lower.classList.remove('visible');
+}
+
+function render(content) {
+  const key = JSON.stringify(content);
+  if (key === shown) return;
+  shown = key;
+
+  referenceEl.textContent = content.reference;
+  textEl.textContent = content.text;
+  fitText();
+  lower.classList.add('visible');
+}
+
+/* What is on air, sent by the plugin. */
+window.addEventListener('nera-show', event => { if (!demo) render(event.detail); });
+window.addEventListener('nera-clear', () => { if (!demo) hide(); });
+
+/* Events sent by the OBS editor. The editor's own preview shows a sample
+ * instead of what is on air, and does not save the style being edited. */
+window.addEventListener('lt-style', event => {
+  const detail = event.detail || {};
+  applyStyle(detail.style);
+  if (detail.save) {
+    try { localStorage.setItem(STYLE_KEY, JSON.stringify(detail.style)); } catch (error) { console.warn(error); }
+  }
+});
+window.addEventListener('lt-demo', event => {
+  demo = true;
+  render(event.detail);
+});
+
+try {
+  applyStyle(JSON.parse(localStorage.getItem(STYLE_KEY)) || DEFAULT_STYLE);
+} catch (error) {
+  applyStyle(DEFAULT_STYLE);
+}
+
+window.addEventListener('resize', fitStage);
+fitStage();
+</script>
+</body>
+</html>

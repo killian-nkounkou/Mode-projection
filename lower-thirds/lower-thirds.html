@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<!--
+  Lower Thirds pour Bible Song Pro (connexion et rendu). Le style se règle dans OBS :
+  menu Outils > Lower Thirds (plugin Mode Projection).
+  À placer dans le dossier de Bible Song Pro, à côté de BSP_display.html, et à
+  ajouter dans OBS de la même façon. Aucun fichier de Bible Song Pro n'est modifié.
+  Licence : GPL-2.0 ou ultérieure.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lower Thirds</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #stage { position: absolute; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  #lower { position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s; }
+  #lower.visible { opacity: 1; }
+  #band, #reference, #text { position: absolute; box-sizing: border-box; overflow: hidden; }
+  #text { white-space: pre-line; overflow-wrap: break-word; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="lower">
+    <div id="band"></div>
+    <div id="reference"></div>
+    <div id="text"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const CHANNEL = 'bible_song_pro_v1';
+const MIRROR_DB = 'bible-song-pro-sync';
+const MIRROR_STORE = 'messages';
+const STYLE_KEY = 'lower_thirds_style';
+const FONT_MIN = 20;
+
+/* Used until a style is sent by the OBS editor. Units are pixels of 1920x1080. */
+const DEFAULT_STYLE = {
+  band: { x: 96, y: 736, w: 1728, h: 280, color: '#141414', opacity: 85, radius: 0 },
+  reference: { x: 136, y: 756, w: 1648, h: 44, font: 'Helvetica', size: 30, bold: true, color: '#d9d9d9', align: 'left' },
+  text: { x: 136, y: 810, w: 1648, h: 190, font: 'Helvetica', size: 52, bold: false, color: '#ffffff', align: 'left' },
+};
+
+const stage = document.getElementById('stage');
+const lower = document.getElementById('lower');
+const bandEl = document.getElementById('band');
+const referenceEl = document.getElementById('reference');
+const textEl = document.getElementById('text');
+
+let style = DEFAULT_STYLE;
+let demo = false;
+const openedAt = Date.now();
+let session = '';
+let lastSeq = 0;
+let shown = '';
+
+function fitStage() {
+  stage.style.transform = `scale(${window.innerWidth / 1920}, ${window.innerHeight / 1080})`;
+}
+
+/* The text arrives as HTML. It is parsed in an inert document and only its text
+ * and line breaks are kept, so nothing in it can run or restyle this page. */
+function plainText(node) {
+  if (node.nodeType === Node.TEXT_NODE) return node.nodeValue;
+  if (node.nodeName === 'BR') return '\n';
+  if (node.nodeName === 'STYLE' || node.nodeName === 'SCRIPT') return '';
+  const inner = Array.from(node.childNodes, plainText).join('');
+  return /^(DIV|P|LI)$/.test(node.nodeName) ? `\n${inner}\n` : inner;
+}
+
+function extract(payload) {
+  const doc = new DOMParser().parseFromString(String(payload.text || ''), 'text/html');
+  /* With two Bible versions, only the first one goes in the lower third. */
+  doc.querySelectorAll('.dual-secondary-wrapper').forEach(el => el.remove());
+  doc.querySelectorAll('.jo-ref-line').forEach(el => el.remove());
+  const bodies = doc.querySelectorAll('.jo-body');
+  const parts = bodies.length ? Array.from(bodies) : [doc.body];
+  const text = parts.map(plainText).join('\n')
+    .replace(/ /g, ' ')
+    .replace(/[ \t]*\n\s*/g, '\n')
+    .trim();
+
+  let reference = '';
+  if (payload.isBible) {
+    reference = String(payload.bibleRef || '').trim();
+    const version = String(payload.bibleVersion || '').trim();
+    if (reference && version && !reference.includes(version)) reference += ` (${version})`;
+  }
+  return { text, reference };
+}
+
+/* The largest size, up to the chosen one, at which the text fits its box. */
+function fitText() {
+  for (let size = style.text.size; ; size -= 2) {
+    textEl.style.fontSize = `${size}px`;
+    if (textEl.scrollHeight <= style.text.h || size <= FONT_MIN) return;
+  }
+}
+
+function place(element, box) {
+  Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+}
+
+function font(element, box) {
+  Object.assign(element.style, {
+    fontFamily: `"${String(box.font).replace(/["\\]/g, '')}", Helvetica, Arial, sans-serif`,
+    fontSize: `${box.size}px`,
+    fontWeight: box.bold ? '700' : '400',
+    lineHeight: '1.25',
+    color: box.color,
+    textAlign: box.align,
+  });
+}
+
+function applyStyle(next) {
+  if (!next || !next.band || !next.reference || !next.text) return;
+  style = next;
+
+  place(bandEl, style.band);
+  bandEl.style.background = style.band.color;
+  bandEl.style.opacity = style.band.opacity / 100;
+  bandEl.style.borderRadius = `${style.band.radius}px`;
+
+  place(referenceEl, style.reference);
+  font(referenceEl, style.reference);
+  place(textEl, style.text);
+  font(textEl, style.text);
+  fitText();
+}
+
+function hide() {
+  shown = '';
+  lower.classList.remove('visible');
+}
+
+function render(content) {
+  const key = JSON.stringify(content);
+  if (key === shown) return;
+  shown = key;
+
+  referenceEl.textContent = content.reference;
+  textEl.textContent = content.text;
+  fitText();
+  lower.classList.add('visible');
+}
+
+function show(payload) {
+  const content = extract(payload);
+  if (content.text) render(content);
+  else hide();
+}
+
+function handle(message) {
+  if (demo) return;
+  if (!message || typeof message !== 'object') return;
+  if (!['UPDATE', 'CLEAR', 'SYNC_STATE', 'MEDIA_LOAD', 'MEDIA_CLEAR'].includes(message.type)) return;
+
+  /* A reopened panel is a new session, with its own message numbers. */
+  if (message.session && message.session !== session) {
+    session = message.session;
+    lastSeq = 0;
+  }
+
+  let payload = message;
+  let kind = message.type === 'UPDATE' ? 'update' : 'clear';
+  if (message.type === 'SYNC_STATE') {
+    const state = message.state || {};
+    kind = state.kind;
+    payload = state.payload || {};
+  }
+
+  /* The same message can arrive twice (channel and mirror), or late. */
+  const seq = Number(message.seq || 0);
+  if (seq) {
+    if (seq <= lastSeq) return;
+    lastSeq = seq;
+  }
+
+  if (kind === 'update') show(payload);
+  else hide();
+}
+
+const channel = new BroadcastChannel(CHANNEL);
+channel.onmessage = event => handle(event.data);
+
+/* Bible Song Pro also stores its last message. Its own display reads it in case
+ * the channel misses one; do the same, ignoring anything older than this page. */
+let database = null;
+
+function openMirror() {
+  const request = indexedDB.open(MIRROR_DB, 1);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains(MIRROR_STORE)) {
+      request.result.createObjectStore(MIRROR_STORE);
+    }
+  };
+  request.onsuccess = () => { database = request.result; };
+}
+
+function readMirror() {
+  if (!database) return;
+  try {
+    const request = database.transaction(MIRROR_STORE, 'readonly').objectStore(MIRROR_STORE).get('last');
+    request.onsuccess = () => {
+      const record = request.result;
+      if (record && record.ts >= openedAt) handle(record.msg);
+    };
+  } catch (error) {
+    console.warn('Lower Thirds: mirror unavailable', error);
+  }
+}
+
+/* Events sent by the OBS editor. The editor's own preview shows a sample
+ * instead of what is on air, and does not save the style being edited. */
+window.addEventListener('lt-style', event => {
+  const detail = event.detail || {};
+  applyStyle(detail.style);
+  if (detail.save) {
+    try { localStorage.setItem(STYLE_KEY, JSON.stringify(detail.style)); } catch (error) { console.warn(error); }
+  }
+});
+window.addEventListener('lt-demo', event => {
+  demo = true;
+  render(event.detail);
+});
+
+try {
+  applyStyle(JSON.parse(localStorage.getItem(STYLE_KEY)) || DEFAULT_STYLE);
+} catch (error) {
+  applyStyle(DEFAULT_STYLE);
+}
+
+window.addEventListener('resize', fitStage);
+fitStage();
+openMirror();
+setInterval(readMirror, 800);
+
+/* Ask the panel for what is on air right now. */
+channel.postMessage({ type: 'HELLO', proto: 1, sender: 'display', ts: Date.now() });
+</script>
+</body>
+</html>

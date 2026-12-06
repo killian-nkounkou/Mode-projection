@@ -24,6 +24,9 @@ public:
 	explicit ProjectionMode(QMainWindow *window);
 	~ProjectionMode() override;
 
+signals:
+	void modeChanged(bool projection);
+
 private:
 	static void frontendEvent(enum obs_frontend_event event, void *data);
 

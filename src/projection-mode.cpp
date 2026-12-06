@@ -270,6 +270,7 @@ void ProjectionMode::setProjection(bool enabled, bool save)
 
 	projection = enabled;
 	syncModeBar();
+	emit modeChanged(projection);
 
 	if (enabled) {
 		/* When restoring at startup, keep the studio mode state saved from
