@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QJsonArray>
+#include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -73,16 +74,31 @@ void SetList::save() const
 
 namespace {
 
-QJsonObject defaultStyle()
+QJsonObject defaultStyle(bool live)
 {
-	return {{"font", "Helvetica"},      {"size", 100},           {"color", "#ffffff"},   {"bold", true},
+	QJsonObject style = {{"font", "Helvetica"},      {"size", 100},           {"color", "#ffffff"},   {"bold", true},
 		{"italic", false},          {"upper", false},        {"align", "center"},    {"spacing", 130},
 		{"valign", "middle"},       {"margin", 6},           {"shadow", "soft"},     {"outline", 0},
 		{"animation", "fade"},      {"textBack", false},     {"textBackColor", "#000000"},
 		{"textBackOpacity", 55},    {"textRadius", 12},      {"showRef", true},      {"refSize", 100},
 		{"refColor", "#d9d9d9"},    {"refBold", true},       {"refPos", "below"},    {"refBack", false},
 		{"refBackColor", "#c8a24a"}, {"refBackOpacity", 100}, {"refRadius", 50},      {"backType", "color"},
-		{"backColor", "#000000"},   {"backColor2", "#1c2a4a"}, {"backImage", ""},    {"backDim", 40}};
+		{"backColor", "#000000"},   {"backColor2", "#1c2a4a"}, {"backImage", ""},    {"backVideo", ""},
+		{"backDim", 40}};
+	if (live) {
+		/* A lower third: small text at the bottom left, on a band, a label for the reference. */
+		style.insert("size", 70);
+		style.insert("align", "left");
+		style.insert("valign", "bottom");
+		style.insert("margin", 4);
+		style.insert("backType", "none");
+		style.insert("textBack", true);
+		style.insert("textBackOpacity", 70);
+		style.insert("refBack", true);
+		style.insert("refColor", "#1a1a1a");
+		style.insert("refPos", "above");
+	}
+	return style;
 }
 
 /* Ready-made looks: one click, nothing to understand. */
@@ -106,6 +122,21 @@ QList<Theme> themes()
 		{"Nera.ThemeLight",
 		 {{"backType", "color"}, {"backColor", "#f7f4ee"}, {"color", "#222222"}, {"shadow", "none"},
 		  {"refBack", true}, {"refBackColor", "#2f4f7f"}, {"refColor", "#ffffff"}}},
+		{"Nera.ThemeForest",
+		 {{"backType", "gradient"}, {"backColor", "#0f2a1d"}, {"backColor2", "#2f6b4a"}, {"font", "Georgia"},
+		  {"bold", false}, {"refBack", true}, {"refBackColor", "#e8d9a8"}, {"refColor", "#143323"}}},
+		{"Nera.ThemeRed",
+		 {{"backType", "gradient"}, {"backColor", "#2a0a0f"}, {"backColor2", "#8c1d2c"}, {"refBack", true},
+		  {"refBackColor", "#ffffff"}, {"refColor", "#8c1d2c"}}},
+		{"Nera.ThemeSun",
+		 {{"backType", "gradient"}, {"backColor", "#f6d365"}, {"backColor2", "#fda085"}, {"color", "#3a2310"},
+		  {"shadow", "none"}, {"refBack", true}, {"refBackColor", "#3a2310"}, {"refColor", "#ffffff"}}},
+		{"Nera.ThemeSea",
+		 {{"backType", "gradient"}, {"backColor", "#0b3d4f"}, {"backColor2", "#1f8a9e"}, {"refBack", true},
+		  {"refBackColor", "#ffffff"}, {"refColor", "#0b3d4f"}, {"refPos", "above"}}},
+		{"Nera.ThemeMinimal",
+		 {{"backType", "color"}, {"backColor", "#ffffff"}, {"color", "#111111"}, {"shadow", "none"},
+		  {"bold", false}, {"refColor", "#777777"}}},
 		{"Nera.ThemeVideo",
 		 {{"backType", "none"}, {"textBack", true}, {"textBackColor", "#000000"}, {"textBackOpacity", 60},
 		  {"shadow", "strong"}, {"refBack", true}, {"refBackColor", "#000000"}, {"refBackOpacity", 60},
@@ -115,10 +146,11 @@ QList<Theme> themes()
 
 } // namespace
 
-StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
+/* Reads the style of the current mode, the defaults filling what was never set. */
+void StylePanel::load()
 {
-	current = defaultStyle();
-	const QJsonObject saved = neraReadJson("screen-style.json").object();
+	current = defaultStyle(live);
+	const QJsonObject saved = neraReadJson(fileName().toUtf8().constData()).object();
 	for (auto it = saved.begin(); it != saved.end(); ++it) {
 		current.insert(it.key(), it.value());
 	}
@@ -126,6 +158,25 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	if (saved.contains("background") && !saved.contains("backType")) {
 		current.insert("backType", saved.value("background").toBool() ? "color" : "none");
 	}
+}
+
+void StylePanel::setMode(bool projection)
+{
+	if (live == !projection) {
+		return;
+	}
+	live = !projection;
+	load();
+	modeLabel->setText(neraText(live ? "Nera.StyleLive" : "Nera.StyleScreen"));
+	for (const auto &refresh : refreshers) {
+		refresh();
+	}
+	emit changed();
+}
+
+StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
+{
+	load();
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -136,6 +187,9 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	scroll->setWidget(inner);
 	outer->addWidget(scroll);
 	auto *column = new QVBoxLayout(inner);
+	modeLabel = new QLabel(neraText(live ? "Nera.StyleLive" : "Nera.StyleScreen"));
+	modeLabel->setWordWrap(true);
+	column->addWidget(modeLabel);
 
 	/* One small helper per kind of control; each one registers how to refresh itself. */
 	QFormLayout *form = nullptr;
@@ -258,7 +312,7 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	section("Nera.SecBack");
 	choice("Nera.BackType", "backType",
 	       {{"Nera.BackNone", "none"}, {"Nera.BackColorOnly", "color"}, {"Nera.BackGradient", "gradient"},
-		{"Nera.BackImage", "image"}});
+		{"Nera.BackImage", "image"}, {"Nera.BackVideo", "video"}});
 	color("Nera.BackColor", "backColor");
 	color("Nera.BackColor2", "backColor2");
 	{
@@ -270,6 +324,18 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 			if (!file.isEmpty()) {
 				current.insert("backImage", file);
 				set("backType", "image");
+			}
+		});
+	}
+	{
+		auto *pick = new QPushButton(neraText("Nera.ChooseVideo"));
+		form->addRow(neraText("Nera.BackVideo"), pick);
+		connect(pick, &QPushButton::clicked, this, [this]() {
+			const QString file = QFileDialog::getOpenFileName(this, neraText("Nera.ChooseVideo"), QString(),
+									  QStringLiteral("Videos (*.mp4 *.webm *.mov *.m4v)"));
+			if (!file.isEmpty()) {
+				current.insert("backVideo", file);
+				set("backType", "video");
 			}
 		});
 	}
@@ -286,15 +352,21 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 /* A theme only changes what it names; the rest goes back to the defaults. */
 void StylePanel::applyTheme(const QJsonObject &theme)
 {
-	const QJsonObject keep = {{"font", current.value("font")},
-				  {"size", current.value("size")},
-				  {"backImage", current.value("backImage")}};
-	current = defaultStyle();
+	const QJsonObject keep = {{"font", current.value("font")},   {"size", current.value("size")}, {"backVideo", current.value("backVideo")},
+				  {"align", current.value("align")}, {"valign", current.value("valign")},
+				  {"margin", current.value("margin")}, {"backImage", current.value("backImage")}};
+	current = defaultStyle(live);
 	for (auto it = keep.begin(); it != keep.end(); ++it) {
 		current.insert(it.key(), it.value());
 	}
 	for (auto it = theme.begin(); it != theme.end(); ++it) {
 		current.insert(it.key(), it.value());
+	}
+	/* A lower third has no screen background: the colours go behind the text instead. */
+	if (live && theme.value("backType").toString() != QStringLiteral("none") && theme.contains("backType")) {
+		current.insert("textBack", true);
+		current.insert("textBackColor", theme.value("backColor"));
+		current.insert("textBackOpacity", 88);
 	}
 	set("theme", true);
 }
@@ -305,6 +377,6 @@ void StylePanel::set(const char *key, const QJsonValue &value)
 	for (const auto &refresh : refreshers) {
 		refresh();
 	}
-	neraWriteJson("screen-style.json", QJsonDocument(current));
+	neraWriteJson(fileName().toUtf8().constData(), QJsonDocument(current));
 	emit changed();
 }

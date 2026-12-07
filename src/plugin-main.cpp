@@ -85,7 +85,8 @@ bool obs_module_load(void)
 	}
 
 	projectionMode = new ProjectionMode(window);
-	obs_frontend_add_tools_menu_item(obs_module_text("LT.Menu"), openLowerThirds, window);
+	/* The old lower third editor has no menu entry any more: NERA's Style tab does that job. */
+	(void)openLowerThirds;
 	obs_frontend_add_event_callback(lowerThirdsEvent, nullptr);
 
 	nera = new NeraDock();

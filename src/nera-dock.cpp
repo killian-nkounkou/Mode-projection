@@ -196,7 +196,9 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	auto *clear = new QPushButton(tr_("Nera.Clear"));
 	bottom->addWidget(add);
 	auto *highlight = new QPushButton(tr_("Nera.Highlight"));
+	auto *ndi = new QPushButton(tr_("Nera.Ndi"));
 	bottom->addWidget(highlight);
+	bottom->addWidget(ndi);
 	bottom->addStretch();
 	bottom->addWidget(clear);
 	outer->addLayout(bottom);
@@ -222,6 +224,7 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	connect(clear, &QPushButton::clicked, this, &NeraDock::clearOutput);
 	connect(highlight, &QPushButton::clicked, this, &NeraDock::toggleHighlight);
 	connect(goButton, &QPushButton::clicked, this, &NeraDock::go);
+	connect(ndi, &QPushButton::clicked, this, &NeraDock::enableNdi);
 	connect(previewBox, &QCheckBox::toggled, this, [this](bool on) {
 		/* Leaving preview mode puts what is waiting on screen. */
 		if (!on && pending) {
@@ -241,9 +244,55 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	resend.start();
 }
 
+/* Sends the NERA source over NDI with DistroAV's "Dedicated NDI Output" filter (the alpha channel is kept).
+ * The filter is found by looking at the filters OBS knows, so nothing depends on DistroAV's inner names. */
+void NeraDock::enableNdi()
+{
+	const char *filterId = nullptr;
+	const char *id = nullptr;
+	for (size_t i = 0; obs_enum_filter_types(i, &id); i++) {
+		const QString name = QString::fromUtf8(id).toLower();
+		if (name.contains(QLatin1String("ndi")) && !name.contains(QLatin1String("audio"))) {
+			filterId = id;
+			break;
+		}
+	}
+	if (!filterId) {
+		info->setText(tr_("Nera.NdiMissing"));
+		return;
+	}
+	const QByteArray sourceName = tr_("Nera.ScreenSource").toUtf8();
+	OBSSourceAutoRelease source = obs_get_source_by_name(sourceName.constData());
+	if (!source) {
+		info->setText(tr_("Nera.NdiNoSource"));
+		return;
+	}
+	bool already = false;
+	obs_source_enum_filters(
+		source,
+		[](obs_source_t *, obs_source_t *filter, void *param) {
+			const QString name = QString::fromUtf8(obs_source_get_id(filter)).toLower();
+			if (name.contains(QLatin1String("ndi")) && !name.contains(QLatin1String("audio"))) {
+				*static_cast<bool *>(param) = true;
+			}
+		},
+		&already);
+	if (already) {
+		info->setText(tr_("Nera.NdiAlready"));
+		return;
+	}
+	OBSDataAutoRelease settings = obs_data_create();
+	OBSSourceAutoRelease filter = obs_source_create(filterId, "NERA NDI", settings, nullptr);
+	if (filter) {
+		obs_source_filter_add(source, filter);
+		info->setText(tr_("Nera.NdiDone"));
+	}
+}
+
 void NeraDock::setProjection(bool enabled)
 {
 	projection = enabled;
+	stylePanel->setMode(enabled);
 	send();
 }
 
@@ -606,13 +655,21 @@ void NeraDock::send()
 	QJsonObject style = stylePanel->style();
 	style["mode"] = projection ? "projection" : "live";
 	/* The page runs in a browser source: local files are reached as http://absolute/<path>. */
-	const QString image = style.value("backImage").toString();
-	if (!image.isEmpty() && QFileInfo::exists(image)) {
-		QString path = QUrl::fromLocalFile(image).toString().mid(7);
+	/* Local pictures and videos reach the page as http://absolute/<path>. */
+	const auto pageUrl = [](const QString &file) {
+		QString path = QUrl::fromLocalFile(file).toString().mid(7);
 		if (path.size() > 2 && path.at(0) == QLatin1Char('/') && path.at(2) == QLatin1Char(':')) {
 			path.remove(0, 1); /* Windows: "/C:/..." */
 		}
-		style["backImageUrl"] = QStringLiteral("http://absolute/") + path;
+		return QStringLiteral("http://absolute/") + path;
+	};
+	const QString image = style.value("backImage").toString();
+	if (!image.isEmpty() && QFileInfo::exists(image)) {
+		style["backImageUrl"] = pageUrl(image);
+	}
+	const QString video = style.value("backVideo").toString();
+	if (!video.isEmpty() && QFileInfo::exists(video)) {
+		style["backVideoUrl"] = pageUrl(video);
 	}
 	Outgoing out{style, cleared ? "nera-clear" : (live.isEmpty() ? nullptr : "nera-show"), detail, projection};
 	obs_enum_sources(
@@ -638,22 +695,42 @@ void NeraDock::send()
 }
 
 /* Adds the NERA source to the scene being edited, creating it the first time. */
+/* Adds NERA to the scene being edited and, from a program scene, to the stage display too:
+ * one click, and each of the two has a source of its own. */
 void NeraDock::addToScene(bool lowerThird)
+{
+	OBSSourceAutoRelease sceneSource = obs_frontend_preview_program_mode_active()
+						   ? obs_frontend_get_current_preview_scene()
+						   : obs_frontend_get_current_scene();
+	if (!sceneSource) {
+		return;
+	}
+	const bool here = addNeraTo(sceneSource, lowerThird);
+	if (QString::fromUtf8(obs_source_get_name(sceneSource)) != StageScene::sceneName()) {
+		const QByteArray stageName = StageScene::sceneName().toUtf8();
+		OBSSourceAutoRelease stage = obs_get_source_by_name(stageName.constData());
+		if (stage && obs_scene_from_source(stage)) {
+			addNeraTo(stage, lowerThird);
+		}
+	}
+	if (here) {
+		info->setText(tr_("Nera.Added"));
+	}
+}
+
+bool NeraDock::addNeraTo(obs_source_t *sceneSource, bool lowerThird)
 {
 	char *page = obs_module_file(lowerThird ? "web/nera-lower-thirds.html" : "web/nera-screen.html");
 	if (!page) {
-		return;
+		return false;
 	}
 	const QByteArray path(page);
 	bfree(page);
 
-	OBSSourceAutoRelease sceneSource = obs_frontend_preview_program_mode_active()
-						   ? obs_frontend_get_current_preview_scene()
-						   : obs_frontend_get_current_scene();
 	obs_scene_t *scene = obs_scene_from_source(sceneSource);
 	obs_video_info video = {};
 	if (!scene || !obs_get_video_info(&video)) {
-		return;
+		return false;
 	}
 
 	/* The stage display gets a source of its own, so that resizing or filtering it
@@ -666,7 +743,7 @@ void NeraDock::addToScene(bool lowerThird)
 	const QByteArray name = sourceName.toUtf8();
 	if (obs_scene_find_source(scene, name.constData())) {
 		info->setText(tr_("Nera.AlreadyThere"));
-		return;
+		return false;
 	}
 
 	OBSSourceAutoRelease source = obs_get_source_by_name(name.constData());
@@ -681,7 +758,7 @@ void NeraDock::addToScene(bool lowerThird)
 	}
 	if (!source) {
 		info->setText(tr_("LT.NoBrowser"));
-		return;
+		return false;
 	}
 
 	obs_sceneitem_t *item = obs_scene_add(scene, source);
@@ -691,9 +768,18 @@ void NeraDock::addToScene(bool lowerThird)
 		obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
 		obs_sceneitem_set_bounds(item, &bounds);
 	}
-	info->setText(tr_("Nera.Added"));
+	if (item && stage) {
+		/* On the stage display the text is a window on the lower part, under the clock. */
+		vec2 bounds, position;
+		vec2_set(&bounds, static_cast<float>(video.base_width) * 0.8f, static_cast<float>(video.base_height) * 0.55f);
+		vec2_set(&position, static_cast<float>(video.base_width) * 0.1f, static_cast<float>(video.base_height) * 0.4f);
+		obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+		obs_sceneitem_set_bounds(item, &bounds);
+		obs_sceneitem_set_pos(item, &position);
+	}
 	if (lowerThird) {
 		/* Give the page the saved style once it has loaded. */
 		QTimer::singleShot(2000, this, []() { LowerThirdsEditor::pushSavedStyle(); });
 	}
+	return true;
 }

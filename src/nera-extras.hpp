@@ -35,6 +35,9 @@ public:
 	explicit StylePanel(QWidget *parent = nullptr);
 	const QJsonObject &style() const { return current; }
 
+	/* Each mode keeps its own look: full screen text in projection mode, a lower third in live mode. */
+	void setMode(bool projection);
+
 signals:
 	void changed();
 
@@ -42,6 +45,11 @@ private:
 	void set(const char *key, const QJsonValue &value);
 	void applyTheme(const QJsonObject &theme);
 
+	void load();
+	QString fileName() const { return live ? QStringLiteral("live-style.json") : QStringLiteral("screen-style.json"); }
+
+	bool live = false;
+	class QLabel *modeLabel = nullptr;
 	QList<std::function<void()>> refreshers; /* put the controls back in line with the style */
 
 	QJsonObject current;

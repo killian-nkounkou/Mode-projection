@@ -2,6 +2,7 @@
 
 #include "bible.hpp"
 
+#include <obs.h>
 #include <QJsonObject>
 #include <QList>
 #include <QPair>
@@ -54,8 +55,10 @@ private:
 	void send();
 	void showOnAir();
 	void go();
+	void enableNdi();
 	void toggleHighlight();
 	void addToScene(bool lowerThird);
+	bool addNeraTo(obs_source_t *sceneSource, bool lowerThird);
 
 	Bible bible;
 	QJsonObject onAir;   /* what the text box shows */

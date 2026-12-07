@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QTimer>
 #include <QProcess>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -263,7 +264,8 @@ namespace {
 
 /* The system's curl does the secure request: the Qt shipped with OBS has no TLS on every system. */
 void curlGet(QObject *owner, const QString &url, const QList<QPair<QString, QString>> &parameters,
-	     const QString &bearer, std::function<void(bool, const QByteArray &, const QString &)> done)
+	     const QString &bearer, std::function<void(bool, const QByteArray &, const QString &)> done,
+	     const QString &userAgent = QStringLiteral("NERA OBS plugin"))
 {
 	auto *process = new QProcess(owner);
 	QObject::connect(process, &QProcess::finished, owner,
@@ -282,7 +284,7 @@ void curlGet(QObject *owner, const QString &url, const QList<QPair<QString, QStr
 	});
 	QStringList arguments = {QStringLiteral("-sS"), QStringLiteral("-f"), QStringLiteral("-L"),
 				 QStringLiteral("--max-time"), QStringLiteral("15"), QStringLiteral("-A"),
-				 QStringLiteral("NERA OBS plugin")};
+				 userAgent};
 	if (!bearer.isEmpty()) {
 		arguments << QStringLiteral("-H") << QStringLiteral("Authorization: Bearer ") + bearer;
 	}
@@ -297,25 +299,29 @@ void curlGet(QObject *owner, const QString &url, const QList<QPair<QString, QStr
 /* Titles of the results of a web search for some words of a song, cleaned up so that they can be looked up in lrclib. */
 QStringList songGuesses(const QString &html)
 {
-	static const QRegularExpression link(QStringLiteral("class=\"result__a\"[^>]*>(.*?)</a>"),
+	/* DuckDuckGo's page, then Bing's. */
+	static const QRegularExpression link(QStringLiteral("class=\"result__a\"[^>]*>(.*?)</a>|<h2[^>]*><a [^>]*>(.*?)</a>"),
 					     QRegularExpression::DotMatchesEverythingOption);
 	static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
 	static const QRegularExpression noise(
 		QStringLiteral("\\b(lyrics|paroles|parole|traduction|translation|lyric video|video|official|officiel|clip|"
 			       "genius|musixmatch|azlyrics|paroles\\.net|chords|accords|karaoke)\\b"),
 		QRegularExpression::CaseInsensitiveOption);
+	static const QRegularExpression sites(QStringLiteral("\\b[\\w-]+\\.(net|com|fr|org)\\b"), QRegularExpression::CaseInsensitiveOption);
 	static const QRegularExpression separators(QStringLiteral("\\s[-\\x{2013}\\x{2014}:]\\s|[()\\[\\]\"]"));
 
 	QStringList guesses;
 	auto matches = link.globalMatch(html);
 	while (matches.hasNext() && guesses.size() < 6) {
-		QString title = matches.next().captured(1);
+		const QRegularExpressionMatch found = matches.next();
+		QString title = found.captured(1).isEmpty() ? found.captured(2) : found.captured(1);
 		title.remove(tags);
 		title.replace(QStringLiteral("&amp;"), QStringLiteral("&"))
 			.replace(QStringLiteral("&#x27;"), QStringLiteral("'"))
 			.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
 		/* "Artist - Song Lyrics | Genius Lyrics": keep what is before the site name. */
 		title = title.section(QLatin1Char('|'), 0, 0);
+		title.remove(sites);
 		title.remove(noise);
 		title.replace(separators, QStringLiteral(" "));
 		title = title.simplified();
@@ -372,19 +378,21 @@ void SongsTab::searchOnline()
 		item->setData(Qt::UserRole + 2, artist);
 	};
 
-	const auto search = [this, query, results, lyrics, state, list, label, seen, addItem]() {
+	const auto generation = std::make_shared<int>(0);
+	const auto search = [this, query, results, lyrics, state, list, label, seen, addItem, generation]() {
 		const QString words = query->text().trimmed();
-		if (words.isEmpty()) {
+		if (words.size() < 3) {
 			return;
 		}
+		const int mine = ++*generation; /* answers of an older search are ignored */
 		results->clear();
 		lyrics->clear();
 		seen->clear();
 		state->setText(neraText("Nera.Searching"));
 		const auto pending = std::make_shared<int>(2); /* lrclib, web search */
 		const auto failure = std::make_shared<QString>();
-		const auto finish = [list, label, pending, failure]() {
-			if (--*pending > 0 || !list || !label) {
+		const auto finish = [list, label, pending, failure, generation, mine]() {
+			if (*generation != mine || --*pending > 0 || !list || !label) {
 				return;
 			}
 			if (!failure->isEmpty() && list->count() == 0) {
@@ -394,9 +402,13 @@ void SongsTab::searchOnline()
 			}
 		};
 		/* Songs of lrclib that match words of the title or artist; shows them as they come. */
-		const auto lookUp = [this, addItem](const QString &text, int most, const std::function<void()> &done) {
+		const auto lookUp = [this, addItem, generation, mine](const QString &text, int most,
+								      const std::function<void()> &done) {
 			curlGet(this, QStringLiteral("https://lrclib.net/api/search"), {{QStringLiteral("q"), text}}, QString(),
-				[addItem, most, done](bool ok, const QByteArray &body, const QString &) {
+				[addItem, most, done, generation, mine](bool ok, const QByteArray &body, const QString &) {
+					if (*generation != mine) {
+						return;
+					}
 					if (ok) {
 						int added = 0;
 						for (const QJsonValue value : QJsonDocument::fromJson(body).array()) {
@@ -414,23 +426,52 @@ void SongsTab::searchOnline()
 		};
 
 		lookUp(words, 30, [finish, failure]() { finish(); });
-		/* The words of a song are not searchable in lrclib: ask the web which songs they belong to. */
-		curlGet(this, QStringLiteral("https://html.duckduckgo.com/html/"),
-			{{QStringLiteral("q"), QStringLiteral("paroles ") + words + QStringLiteral(" chant")}}, QString(),
-			[lookUp, finish, failure, pending](bool ok, const QByteArray &body, const QString &error) {
-				if (!ok) {
-					*failure = error;
-					finish();
+		/* The words of a song are not searchable in lrclib: ask the web which songs they belong to.
+		 * DuckDuckGo first, Bing when it gives nothing. */
+		const QString browser = QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+						       "(KHTML, like Gecko) Version/17.0 Safari/605.1.15");
+		const QString question = QStringLiteral("paroles ") + words + QStringLiteral(" chant");
+		const auto useGuesses = [lookUp, finish, pending](const QStringList &guesses) {
+			*pending += static_cast<int>(guesses.size());
+			for (const QString &guess : guesses) {
+				lookUp(guess, 2, [finish]() { finish(); });
+			}
+			finish();
+		};
+		curlGet(
+			this, QStringLiteral("https://html.duckduckgo.com/html/"), {{QStringLiteral("q"), question}}, QString(),
+			[this, useGuesses, failure, finish, generation, mine, question, browser](bool ok, const QByteArray &body,
+												  const QString &error) {
+				if (*generation != mine) {
 					return;
 				}
-				const QStringList guesses = songGuesses(QString::fromUtf8(body));
-				*pending += static_cast<int>(guesses.size());
-				for (const QString &guess : guesses) {
-					lookUp(guess, 2, [finish]() { finish(); });
+				const QStringList guesses = ok ? songGuesses(QString::fromUtf8(body)) : QStringList();
+				if (!guesses.isEmpty()) {
+					useGuesses(guesses);
+					return;
 				}
-				finish();
-			});
+				curlGet(
+					this, QStringLiteral("https://www.bing.com/search"),
+					{{QStringLiteral("q"), question}, {QStringLiteral("setlang"), QStringLiteral("fr")}}, QString(),
+					[useGuesses, failure, finish, generation, mine, ok, error](bool bingOk, const QByteArray &page,
+												   const QString &bingError) {
+						if (*generation != mine) {
+							return;
+						}
+						if (!bingOk && !ok) {
+							*failure = error.isEmpty() ? bingError : error;
+						}
+						useGuesses(bingOk ? songGuesses(QString::fromUtf8(page)) : QStringList());
+					},
+					browser);
+			},
+			browser);
 	};
+
+	/* Suggestions appear while typing, a short pause after the last key. */
+	auto *typing = new QTimer(&dialog);
+	typing->setSingleShot(true);
+	typing->setInterval(700);
 
 	/* A suggestion has no words yet: they are fetched when it is selected. */
 	const auto select = [this, lyrics, view, label](QListWidgetItem *item) {
@@ -485,6 +526,8 @@ void SongsTab::searchOnline()
 		addSong(item->data(Qt::UserRole).toString(), words);
 		state->setText(neraText("Nera.SongAdded"));
 	};
+	connect(typing, &QTimer::timeout, &dialog, search);
+	connect(query, &QLineEdit::textChanged, &dialog, [typing]() { typing->start(); });
 	connect(go, &QPushButton::clicked, &dialog, search);
 	connect(query, &QLineEdit::returnPressed, &dialog, search);
 	connect(results, &QListWidget::currentItemChanged, &dialog, select);
