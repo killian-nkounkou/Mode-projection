@@ -21,6 +21,7 @@ public:
 
 	/* Selects a song of the library; false if it has been removed. */
 	bool open(const QString &id);
+	QListWidget *pages() const { return pageList; }
 
 signals:
 	void projected(const QString &text);

@@ -54,7 +54,6 @@ private:
 	QPointer<QWidget> liveControls;
 	QPointer<QPushButton> liveButton;
 	QPointer<QPushButton> projectionButton;
-	QPointer<QLineEdit> titleEdit;
 	QPointer<QSpinBox> durationBox;
 	QPointer<QLineEdit> messageEdit;
 	QPointer<QPushButton> timerButton;

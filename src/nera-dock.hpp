@@ -38,6 +38,10 @@ public:
 	/* The full screen source shows in projection mode, the lower third in live mode. */
 	void setProjection(bool enabled);
 
+	/* Next (+1) or previous (-1) verse, song page or list entry, as the keyboard shortcuts ask. */
+	void step(int delta);
+	void clearOutput();
+
 private:
 	void importBible();
 	void refreshBibleList(const QString &select);
@@ -48,10 +52,9 @@ private:
 	void queryChanged();
 	void querySubmitted();
 	void project(QListWidgetItem *item);
-	void put(const QString &text, const QString &reference);
+	void put(const QString &text, const QString &reference, bool song = false);
 	void addVerseToList();
 	void openEntry(const QJsonObject &entry);
-	void clearOutput();
 	void send();
 	void showOnAir();
 	void go();
@@ -60,10 +63,18 @@ private:
 	void addToScene(bool lowerThird);
 	bool addNeraTo(obs_source_t *sceneSource, bool lowerThird);
 
+	/* " (Version)" when the option is ticked, so that the screen says which Bible is read. */
+	QString versionSuffix(const QString &version) const;
+	QString currentVersion() const;
+	QCheckBox *versionBox = nullptr;
 	Bible bible;
 	QJsonObject onAir;   /* what the text box shows */
 	QJsonObject live;    /* what the screen shows */
 	bool projection = false;
+	bool songOnAir = false;      /* a song is shown, not a verse: it may have its own style */
+	obs_source_t *ndiHeld = nullptr; /* the NDI source, kept showing so that DistroAV sends it */
+	void holdNdi();
+	void releaseNdi();
 	bool pending = false; /* shown in the box, not yet on screen */
 	QCheckBox *previewBox = nullptr;
 	QPushButton *goButton = nullptr;

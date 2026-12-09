@@ -17,8 +17,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include "lt-editor.hpp"
+#include "nera-backup.hpp"
+#include "wide-scene.hpp"
 #include "nera-dock.hpp"
 #include "projection-mode.hpp"
+#include "stage-scene.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
@@ -36,8 +39,8 @@ static QPointer<ProjectionMode> projectionMode;
 static QPointer<LowerThirdsEditor> lowerThirds;
 static QPointer<NeraDock> nera;
 
-/* The lower thirds editor is independent from the two modes. */
-static void openLowerThirds(void *data)
+/* The old lower thirds editor has no menu entry any more: NERA's Style tab does that job. */
+[[maybe_unused]] static void openLowerThirds(void *data)
 {
 	if (!lowerThirds) {
 		lowerThirds = new LowerThirdsEditor(static_cast<QMainWindow *>(data));
@@ -76,6 +79,52 @@ static void lowerThirdsEvent(enum obs_frontend_event event, void *)
 	}
 }
 
+static obs_hotkey_id keyNext = OBS_INVALID_HOTKEY_ID;
+static obs_hotkey_id keyPrevious = OBS_INVALID_HOTKEY_ID;
+static obs_hotkey_id keyClear = OBS_INVALID_HOTKEY_ID;
+
+/* Hotkeys arrive on another thread: the panel is driven from the interface thread. */
+static void hotkey(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (!pressed || !nera) {
+		return;
+	}
+	const int action = static_cast<int>(reinterpret_cast<intptr_t>(data));
+	QMetaObject::invokeMethod(
+		nera,
+		[action]() {
+			if (!nera) {
+				return;
+			}
+			if (action == 0) {
+				nera->clearOutput();
+			} else {
+				nera->step(action);
+			}
+		},
+		Qt::QueuedConnection);
+}
+
+static void menuExport(void *)
+{
+	neraExportSettings(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+}
+
+static void menuImport(void *)
+{
+	neraImportSettings(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+}
+
+static void menuWide(void *)
+{
+	neraWideSceneDialog(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+}
+
+static void menuHelp(void *)
+{
+	neraShowHelp(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
+}
+
 bool obs_module_load(void)
 {
 	auto *window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
@@ -84,20 +133,31 @@ bool obs_module_load(void)
 		return false;
 	}
 
+	StageScene::registerSources();
 	projectionMode = new ProjectionMode(window);
-	/* The old lower third editor has no menu entry any more: NERA's Style tab does that job. */
-	(void)openLowerThirds;
 	obs_frontend_add_event_callback(lowerThirdsEvent, nullptr);
 
 	nera = new NeraDock();
 	obs_frontend_add_dock_by_id("nera", "NERA", nera);
 	/* Projection mode: full screen text. Live mode: lower third. */
 	QObject::connect(projectionMode, &ProjectionMode::modeChanged, nera, &NeraDock::setProjection);
+	keyNext = obs_hotkey_register_frontend("nera.next", obs_module_text("Nera.KeyNext"), hotkey,
+					       reinterpret_cast<void *>(static_cast<intptr_t>(1)));
+	keyPrevious = obs_hotkey_register_frontend("nera.previous", obs_module_text("Nera.KeyPrevious"), hotkey,
+						   reinterpret_cast<void *>(static_cast<intptr_t>(-1)));
+	keyClear = obs_hotkey_register_frontend("nera.clear", obs_module_text("Nera.KeyClear"), hotkey, nullptr);
+	obs_frontend_add_tools_menu_item(obs_module_text("Wide.Menu"), menuWide, nullptr);
+	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuExport"), menuExport, nullptr);
+	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuImport"), menuImport, nullptr);
+	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuHelp"), menuHelp, nullptr);
 	obs_log(LOG_INFO, "plugin loaded (version %s)", PLUGIN_VERSION);
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	obs_hotkey_unregister(keyNext);
+	obs_hotkey_unregister(keyPrevious);
+	obs_hotkey_unregister(keyClear);
 	obs_log(LOG_INFO, "plugin unloaded");
 }

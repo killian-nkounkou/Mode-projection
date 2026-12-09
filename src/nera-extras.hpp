@@ -15,6 +15,7 @@ class SetList : public QWidget {
 public:
 	explicit SetList(QWidget *parent = nullptr);
 	void add(const QJsonObject &entry);
+	QListWidget *entries() const { return list; }
 
 signals:
 	void chosen(const QJsonObject &entry);
@@ -33,7 +34,8 @@ class StylePanel : public QWidget {
 
 public:
 	explicit StylePanel(QWidget *parent = nullptr);
-	const QJsonObject &style() const { return current; }
+	/* The look of the lower third (band) or of the full screen, for the Bible or for the songs. */
+	QJsonObject styleFor(bool band, bool song);
 
 	/* Each mode keeps its own look: full screen text in projection mode, a lower third in live mode. */
 	void setMode(bool projection);
@@ -46,10 +48,20 @@ private:
 	void applyTheme(const QJsonObject &theme);
 
 	void load();
-	QString fileName() const { return live ? QStringLiteral("live-style.json") : QStringLiteral("screen-style.json"); }
+	QJsonObject read(bool band, bool song);
+	static QString fileName(bool band, bool song);
 
-	bool live = false;
-	class QLabel *modeLabel = nullptr;
+	bool live = false;       /* the band is being edited */
+	bool songEdit = false;   /* the songs are being edited */
+	class QPushButton *btnBible = nullptr;
+	class QPushButton *btnSongs = nullptr;
+	class QPushButton *btnScreen = nullptr;
+	class QPushButton *btnBand = nullptr;
+	class QCheckBox *ownBox = nullptr;
+	class QLabel *hint = nullptr;
+	QWidget *bodyWidget = nullptr;
+	QJsonObject cache[2][2];
+	bool cached[2][2] = {{false, false}, {false, false}};
 	QList<std::function<void()>> refreshers; /* put the controls back in line with the style */
 
 	QJsonObject current;

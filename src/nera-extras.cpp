@@ -5,6 +5,9 @@
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QButtonGroup>
+#include <QFileInfo>
+#include <QFile>
 #include <QFontComboBox>
 #include <QSignalBlocker>
 #include <QPair>
@@ -76,13 +79,13 @@ namespace {
 
 QJsonObject defaultStyle(bool live)
 {
-	QJsonObject style = {{"font", "Helvetica"},      {"size", 100},           {"color", "#ffffff"},   {"bold", true},
+	QJsonObject style = {{"font", "Helvetica"},      {"size", 100},           {"color", "#f4f2ee"},   {"bold", true},
 		{"italic", false},          {"upper", false},        {"align", "center"},    {"spacing", 130},
 		{"valign", "middle"},       {"margin", 6},           {"shadow", "soft"},     {"outline", 0},
 		{"animation", "fade"},      {"textBack", false},     {"textBackColor", "#000000"},
 		{"textBackOpacity", 55},    {"textRadius", 12},      {"showRef", true},      {"refSize", 100},
 		{"refColor", "#d9d9d9"},    {"refBold", true},       {"refPos", "below"},    {"refBack", false},
-		{"refBackColor", "#c8a24a"}, {"refBackOpacity", 100}, {"refRadius", 50},      {"backType", "color"},
+		{"refBackColor", "#e9e4d8"}, {"refBackOpacity", 92}, {"refRadius", 50},      {"backType", "color"},
 		{"backColor", "#000000"},   {"backColor2", "#1c2a4a"}, {"backImage", ""},    {"backVideo", ""},
 		{"backDim", 40}};
 	if (live) {
@@ -93,9 +96,9 @@ QJsonObject defaultStyle(bool live)
 		style.insert("margin", 4);
 		style.insert("backType", "none");
 		style.insert("textBack", true);
-		style.insert("textBackOpacity", 70);
+		style.insert("textBackOpacity", 62);
 		style.insert("refBack", true);
-		style.insert("refColor", "#1a1a1a");
+		style.insert("refColor", "#2a2a2a");
 		style.insert("refPos", "above");
 	}
 	return style;
@@ -112,28 +115,28 @@ QList<Theme> themes()
 	return {
 		{"Nera.ThemeClassic", {}},
 		{"Nera.ThemeNight",
-		 {{"backType", "gradient"}, {"backColor", "#0b1d3a"}, {"backColor2", "#24508f"}, {"font", "Georgia"},
-		  {"bold", false}, {"refBack", true}, {"refBackColor", "#d4af37"}, {"refColor", "#1a1a1a"},
+		 {{"backType", "gradient"}, {"backColor", "#10233c"}, {"backColor2", "#33567f"}, {"font", "Georgia"},
+		  {"bold", false}, {"refBack", true}, {"refBackColor", "#d9c28a"}, {"refColor", "#1a1a1a"},
 		  {"shadow", "soft"}}},
 		{"Nera.ThemeWarm",
-		 {{"backType", "gradient"}, {"backColor", "#3b1f1a"}, {"backColor2", "#8a4a30"}, {"font", "Georgia"},
-		  {"color", "#fff6e8"}, {"bold", false}, {"refBack", true}, {"refBackColor", "#f2c46d"},
-		  {"refColor", "#3b1f1a"}}},
+		 {{"backType", "gradient"}, {"backColor", "#3a2622"}, {"backColor2", "#6e4535"}, {"font", "Georgia"},
+		  {"color", "#fff6e8"}, {"bold", false}, {"refBack", true}, {"refBackColor", "#e6cf9d"},
+		  {"refColor", "#3a2622"}}},
 		{"Nera.ThemeLight",
 		 {{"backType", "color"}, {"backColor", "#f7f4ee"}, {"color", "#222222"}, {"shadow", "none"},
 		  {"refBack", true}, {"refBackColor", "#2f4f7f"}, {"refColor", "#ffffff"}}},
 		{"Nera.ThemeForest",
-		 {{"backType", "gradient"}, {"backColor", "#0f2a1d"}, {"backColor2", "#2f6b4a"}, {"font", "Georgia"},
+		 {{"backType", "gradient"}, {"backColor", "#14281f"}, {"backColor2", "#325c46"}, {"font", "Georgia"},
 		  {"bold", false}, {"refBack", true}, {"refBackColor", "#e8d9a8"}, {"refColor", "#143323"}}},
 		{"Nera.ThemeRed",
-		 {{"backType", "gradient"}, {"backColor", "#2a0a0f"}, {"backColor2", "#8c1d2c"}, {"refBack", true},
-		  {"refBackColor", "#ffffff"}, {"refColor", "#8c1d2c"}}},
+		 {{"backType", "gradient"}, {"backColor", "#2b1418"}, {"backColor2", "#6e2a36"}, {"refBack", true},
+		  {"refBackColor", "#ffffff"}, {"refColor", "#6e2a36"}}},
 		{"Nera.ThemeSun",
-		 {{"backType", "gradient"}, {"backColor", "#f6d365"}, {"backColor2", "#fda085"}, {"color", "#3a2310"},
+		 {{"backType", "gradient"}, {"backColor", "#f1dfb8"}, {"backColor2", "#e6bca8"}, {"color", "#3a2310"},
 		  {"shadow", "none"}, {"refBack", true}, {"refBackColor", "#3a2310"}, {"refColor", "#ffffff"}}},
 		{"Nera.ThemeSea",
-		 {{"backType", "gradient"}, {"backColor", "#0b3d4f"}, {"backColor2", "#1f8a9e"}, {"refBack", true},
-		  {"refBackColor", "#ffffff"}, {"refColor", "#0b3d4f"}, {"refPos", "above"}}},
+		 {{"backType", "gradient"}, {"backColor", "#12363f"}, {"backColor2", "#2e6f7c"}, {"refBack", true},
+		  {"refBackColor", "#ffffff"}, {"refColor", "#12363f"}, {"refPos", "above"}}},
 		{"Nera.ThemeMinimal",
 		 {{"backType", "color"}, {"backColor", "#ffffff"}, {"color", "#111111"}, {"shadow", "none"},
 		  {"bold", false}, {"refColor", "#777777"}}},
@@ -146,28 +149,75 @@ QList<Theme> themes()
 
 } // namespace
 
-/* Reads the style of the current mode, the defaults filling what was never set. */
-void StylePanel::load()
+QString StylePanel::fileName(bool band, bool song)
 {
-	current = defaultStyle(live);
-	const QJsonObject saved = neraReadJson(fileName().toUtf8().constData()).object();
+	return QStringLiteral("%1%2.json").arg(band ? "live-style" : "screen-style", song ? "-song" : "");
+}
+
+/* The style kept for one look; songs start from the Bible's until they get their own. */
+QJsonObject StylePanel::read(bool band, bool song)
+{
+	bool &done = cached[band][song];
+	QJsonObject &style = cache[band][song];
+	if (done) {
+		return style;
+	}
+	const QString name = fileName(band, song);
+	const bool own = QFileInfo::exists(neraConfigPath(name.toUtf8().constData()));
+	if (song && !own) {
+		return read(band, false); /* not cached: follows the Bible */
+	}
+	style = defaultStyle(band);
+	const QJsonObject saved = neraReadJson(name.toUtf8().constData()).object();
 	for (auto it = saved.begin(); it != saved.end(); ++it) {
-		current.insert(it.key(), it.value());
+		style.insert(it.key(), it.value());
 	}
 	/* Before the themes: "background" was a simple tick box. */
 	if (saved.contains("background") && !saved.contains("backType")) {
-		current.insert("backType", saved.value("background").toBool() ? "color" : "none");
+		style.insert("backType", saved.value("background").toBool() ? "color" : "none");
+	}
+	done = true;
+	return style;
+}
+
+QJsonObject StylePanel::styleFor(bool band, bool song)
+{
+	return read(band, song);
+}
+
+void StylePanel::load()
+{
+	current = read(live, songEdit);
+	if (ownBox) {
+		const bool own = QFileInfo::exists(neraConfigPath(fileName(live, true).toUtf8().constData()));
+		ownBox->setVisible(songEdit);
+		{
+			const QSignalBlocker block(ownBox);
+			ownBox->setChecked(own);
+		}
+		/* Songs without a style of their own follow the Bible: nothing to set here. */
+		bodyWidget->setEnabled(!songEdit || own);
+		hint->setText(neraText(!songEdit ? (live ? "Nera.EditBibleBand" : "Nera.EditBibleScreen")
+				       : !own     ? "Nera.EditSongsFollow"
+				       : live     ? "Nera.EditSongsBand"
+						  : "Nera.EditSongsScreen"));
 	}
 }
 
+/* The panel follows the mode of OBS, by default. */
 void StylePanel::setMode(bool projection)
 {
 	if (live == !projection) {
 		return;
 	}
 	live = !projection;
+	{
+		const QSignalBlocker blockScreen(btnScreen);
+		const QSignalBlocker blockBand(btnBand);
+		btnScreen->setChecked(!live);
+		btnBand->setChecked(live);
+	}
 	load();
-	modeLabel->setText(neraText(live ? "Nera.StyleLive" : "Nera.StyleScreen"));
 	for (const auto &refresh : refreshers) {
 		refresh();
 	}
@@ -187,9 +237,66 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	scroll->setWidget(inner);
 	outer->addWidget(scroll);
 	auto *column = new QVBoxLayout(inner);
-	modeLabel = new QLabel(neraText(live ? "Nera.StyleLive" : "Nera.StyleScreen"));
-	modeLabel->setWordWrap(true);
-	column->addWidget(modeLabel);
+	{
+		/* Two clear choices: what is being set (Bible or songs) and where (full screen or lower third). */
+		auto *box = new QGroupBox(neraText("Nera.StyleFor"));
+		auto *choose = new QVBoxLayout(box);
+		const auto pair = [&](const char *first, const char *second, QPushButton *&left, QPushButton *&right) {
+			auto *row = new QHBoxLayout();
+			left = new QPushButton(neraText(first));
+			right = new QPushButton(neraText(second));
+			auto *group = new QButtonGroup(box);
+			for (QPushButton *button : {left, right}) {
+				button->setCheckable(true);
+				group->addButton(button);
+				row->addWidget(button, 1);
+			}
+			left->setChecked(true);
+			choose->addLayout(row);
+		};
+		choose->addWidget(new QLabel(neraText("Nera.StyleKind")));
+		pair("Nera.KindBible", "Nera.KindSongs", btnBible, btnSongs);
+		choose->addWidget(new QLabel(neraText("Nera.StyleTarget")));
+		pair("Nera.TargetScreen", "Nera.TargetBand", btnScreen, btnBand);
+		ownBox = new QCheckBox(neraText("Nera.OwnSongStyle"));
+		ownBox->hide();
+		choose->addWidget(ownBox);
+		hint = new QLabel();
+		hint->setWordWrap(true);
+		choose->addWidget(hint);
+		column->addWidget(box);
+		auto *body = new QWidget();
+		column->addWidget(body);
+		column = new QVBoxLayout(body);
+		column->setContentsMargins(0, 0, 0, 0);
+		bodyWidget = body;
+
+		const auto reload = [this]() {
+			live = btnBand->isChecked();
+			songEdit = btnSongs->isChecked();
+			load();
+			for (const auto &refresh : refreshers) {
+				refresh();
+			}
+		};
+		connect(btnScreen, &QPushButton::clicked, this, reload);
+		connect(btnBand, &QPushButton::clicked, this, reload);
+		connect(btnBible, &QPushButton::clicked, this, reload);
+		connect(btnSongs, &QPushButton::clicked, this, reload);
+		connect(ownBox, &QCheckBox::clicked, this, [this, reload](bool own) {
+			const QByteArray name = fileName(live, true).toUtf8();
+			if (own) {
+				/* Starts as a copy of the Bible's style. */
+				const QJsonObject copy = read(live, false);
+				neraWriteJson(name.constData(), QJsonDocument(copy));
+			} else {
+				QFile::remove(neraConfigPath(name.constData()));
+			}
+			cached[live][true] = false;
+			reload();
+			emit changed();
+		});
+	}
 
 	/* One small helper per kind of control; each one registers how to refresh itself. */
 	QFormLayout *form = nullptr;
@@ -344,6 +451,7 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	       {{"Nera.AnimNone", "none"}, {"Nera.AnimFade", "fade"}, {"Nera.AnimRise", "rise"}});
 	column->addStretch();
 
+	load();
 	for (const auto &refresh : refreshers) {
 		refresh();
 	}
@@ -377,6 +485,8 @@ void StylePanel::set(const char *key, const QJsonValue &value)
 	for (const auto &refresh : refreshers) {
 		refresh();
 	}
-	neraWriteJson(fileName().toUtf8().constData(), QJsonDocument(current));
+	neraWriteJson(fileName(live, songEdit).toUtf8().constData(), QJsonDocument(current));
+	cache[live][songEdit] = current;
+	cached[live][songEdit] = true;
 	emit changed();
 }

@@ -202,12 +202,6 @@ QWidget *ProjectionMode::createProjectionPage()
 	connect(send, &QPushButton::clicked, this, &ProjectionMode::sendMessage);
 	connect(clear, &QPushButton::clicked, this, &ProjectionMode::clearMessage);
 
-	titleEdit = new QLineEdit(tr_("Controls.DefaultTitle"), page);
-	titleEdit->setPlaceholderText(tr_("Controls.TitlePlaceholder"));
-	layout->addWidget(titleEdit);
-	connect(titleEdit, &QLineEdit::textChanged, this,
-		[](const QString &text) { StageScene::setTitle(text.trimmed()); });
-	connect(titleEdit, &QLineEdit::editingFinished, this, &ProjectionMode::saveSettings);
 
 	auto *timerRow = new QHBoxLayout();
 	durationBox = new QSpinBox(page);
@@ -280,7 +274,6 @@ void ProjectionMode::setProjection(bool enabled, bool save)
 		}
 		obs_frontend_set_preview_program_mode(true);
 		StageScene::ensure();
-		StageScene::setTitle(titleEdit->text().trimmed());
 		stack->setCurrentIndex(1);
 		tick();
 		clock.start(500);
@@ -405,10 +398,6 @@ void ProjectionMode::loadSettings()
 	if (obs_data_has_user_value(data, "duration_minutes")) {
 		durationBox->setValue(static_cast<int>(obs_data_get_int(data, "duration_minutes")));
 	}
-	if (obs_data_has_user_value(data, "title")) {
-		const QSignalBlocker blockTitle(titleEdit);
-		titleEdit->setText(QString::fromUtf8(obs_data_get_string(data, "title")));
-	}
 }
 
 void ProjectionMode::saveSettings() const
@@ -421,9 +410,8 @@ void ProjectionMode::saveSettings() const
 		OBSDataAutoRelease data = obs_data_create();
 		obs_data_set_bool(data, "projection", savedProjection);
 		obs_data_set_bool(data, "studio_mode_before", studioModeBefore);
-		if (durationBox && titleEdit) {
+		if (durationBox) {
 			obs_data_set_int(data, "duration_minutes", durationBox->value());
-			obs_data_set_string(data, "title", titleEdit->text().toUtf8().constData());
 		}
 		obs_data_save_json_safe(data, path, "tmp", "bak");
 	}

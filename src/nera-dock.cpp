@@ -1,4 +1,5 @@
 #include "nera-dock.hpp"
+#include "nera-backup.hpp"
 #include "browser-event.hpp"
 #include "lt-editor.hpp"
 #include "nera-common.hpp"
@@ -66,7 +67,9 @@ QString lastBibleFile()
 }
 
 struct Outgoing {
-	QJsonObject style;
+	QJsonObject screenStyle; /* full screen */
+	QJsonObject bandStyle;   /* lower third */
+	QByteArray ndiName;
 	const char *event;
 	QJsonObject detail;
 	bool projection;
@@ -81,7 +84,7 @@ bool isNeraSource(obs_source_t *source)
 	const QString file = QString::fromUtf8(obs_data_get_string(settings, "local_file"));
 	return obs_data_get_bool(settings, "is_local_file") &&
 	       (file.endsWith(QLatin1String("nera-screen.html")) ||
-		file.endsWith(QLatin1String("nera-lower-thirds.html")));
+		file.endsWith(QLatin1String("nera-lower-thirds.html")) || file.endsWith(QLatin1String("nera-stage.html")));
 }
 
 /* The theme pads the items, which the default size hint underestimates for
@@ -119,6 +122,21 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	top->addWidget(bibleBox, 1);
 	top->addWidget(import);
 	layout->addLayout(top);
+	versionBox = new QCheckBox(tr_("Nera.ShowVersion"));
+	versionBox->setChecked(neraReadJson("options.json").object().value("showVersion").toBool(false));
+	layout->addWidget(versionBox);
+	connect(versionBox, &QCheckBox::toggled, this, [this](bool on) {
+		neraWriteJson("options.json", QJsonDocument(QJsonObject{{"showVersion", on}}));
+		/* What is on the screen follows at once. */
+		if (!onAir.isEmpty() && !songOnAir && !pending) {
+			QString reference = onAir.value("reference").toString();
+			const qsizetype cut = reference.indexOf(QStringLiteral(" ("));
+			if (cut > 0) {
+				reference.truncate(cut);
+			}
+			put(onAir.value("text").toString(), reference + versionSuffix(currentVersion()));
+		}
+	});
 
 	queryEdit = new QLineEdit();
 	queryEdit->setPlaceholderText(tr_("Nera.Search"));
@@ -165,7 +183,7 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	tabs->addTab(stylePanel, neraText("Nera.TabStyle"));
 
 	connect(toList, &QPushButton::clicked, this, &NeraDock::addVerseToList);
-	connect(songs, &SongsTab::projected, this, [this](const QString &text) { put(text, QString()); });
+	connect(songs, &SongsTab::projected, this, [this](const QString &text) { put(text, QString(), true); });
 	connect(songs, &SongsTab::addRequested, this, [this](const QString &id, const QString &title) {
 		setList->add({{"type", "song"}, {"id", id}, {"title", title}});
 	});
@@ -201,6 +219,11 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	bottom->addWidget(ndi);
 	bottom->addStretch();
 	bottom->addWidget(clear);
+	auto *help = new QPushButton(QStringLiteral("?"));
+	help->setFixedWidth(30);
+	help->setToolTip(tr_("Nera.HelpTitle"));
+	connect(help, &QPushButton::clicked, this, [this]() { neraShowHelp(this); });
+	bottom->addWidget(help);
 	outer->addLayout(bottom);
 
 	connect(import, &QPushButton::clicked, this, &NeraDock::importBible);
@@ -261,11 +284,25 @@ void NeraDock::enableNdi()
 		info->setText(tr_("Nera.NdiMissing"));
 		return;
 	}
-	const QByteArray sourceName = tr_("Nera.ScreenSource").toUtf8();
+	/* The NDI output has a source of its own, so that it can differ from what the projector shows. */
+	const QByteArray sourceName = tr_("Nera.NdiSource").toUtf8();
 	OBSSourceAutoRelease source = obs_get_source_by_name(sourceName.constData());
 	if (!source) {
-		info->setText(tr_("Nera.NdiNoSource"));
-		return;
+		char *page = obs_module_file("web/nera-screen.html");
+		if (!page) {
+			return;
+		}
+		OBSDataAutoRelease created = obs_data_create();
+		obs_data_set_bool(created, "is_local_file", true);
+		obs_data_set_string(created, "local_file", page);
+		obs_data_set_int(created, "width", 1920);
+		obs_data_set_int(created, "height", 1080);
+		bfree(page);
+		source = obs_source_create("browser_source", sourceName.constData(), created, nullptr);
+		if (!source) {
+			info->setText(tr_("LT.NoBrowser"));
+			return;
+		}
 	}
 	bool already = false;
 	obs_source_enum_filters(
@@ -286,6 +323,7 @@ void NeraDock::enableNdi()
 	if (filter) {
 		obs_source_filter_add(source, filter);
 		info->setText(tr_("Nera.NdiDone"));
+		holdNdi();
 	}
 }
 
@@ -296,13 +334,38 @@ void NeraDock::setProjection(bool enabled)
 	send();
 }
 
+/* DistroAV only sends a source that is showing somewhere: this one is not in a scene, so it is kept showing. */
+void NeraDock::holdNdi()
+{
+	if (ndiHeld) {
+		return;
+	}
+	const QByteArray name = tr_("Nera.NdiSource").toUtf8();
+	obs_source_t *source = obs_get_source_by_name(name.constData());
+	if (source) {
+		obs_source_inc_showing(source);
+		ndiHeld = source;
+	}
+}
+
+void NeraDock::releaseNdi()
+{
+	if (ndiHeld) {
+		obs_source_dec_showing(ndiHeld);
+		obs_source_release(ndiHeld);
+		ndiHeld = nullptr;
+	}
+}
+
 void NeraDock::pause()
 {
+	releaseNdi();
 	resend.stop();
 }
 
 void NeraDock::resume()
 {
+	holdNdi();
 	resend.start();
 }
 
@@ -471,6 +534,31 @@ void NeraDock::querySubmitted()
 	list->setFocus();
 }
 
+QString NeraDock::currentVersion() const
+{
+	return bible.title().isEmpty() ? bibleBox->currentText() : bible.title();
+}
+
+QString NeraDock::versionSuffix(const QString &version) const
+{
+	if (!versionBox || !versionBox->isChecked() || version.isEmpty()) {
+		return QString();
+	}
+	/* "French Louis Segond" becomes "FLS": the first letter of each word. A short name is kept as it is. */
+	QString shortName;
+	const QStringList words = version.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	if (words.size() > 1) {
+		for (const QString &word : words) {
+			if (word.at(0).isLetterOrNumber()) {
+				shortName += word.at(0).toUpper();
+			}
+		}
+	} else {
+		shortName = version;
+	}
+	return QStringLiteral(" (") + shortName + QLatin1Char(')');
+}
+
 void NeraDock::project(QListWidgetItem *item)
 {
 	const int index = item->data(Qt::UserRole).toInt();
@@ -478,7 +566,7 @@ void NeraDock::project(QListWidgetItem *item)
 		return;
 	}
 	const Bible::Verse &verse = bible.verses().at(index);
-	put(verse.text, bible.reference(verse));
+	put(verse.text, bible.reference(verse) + versionSuffix(currentVersion()));
 	/* A verse found by its words is shown in its chapter, so that the reading can go on. */
 	if (searching) {
 		showContext(index);
@@ -503,8 +591,9 @@ void NeraDock::showContext(int verseIndex)
 	list->setFocus();
 }
 
-void NeraDock::put(const QString &text, const QString &reference)
+void NeraDock::put(const QString &text, const QString &reference, bool song)
 {
+	songOnAir = song;
 	onAir = {{"text", text}, {"reference", reference}};
 	marks.clear();
 	showOnAir();
@@ -538,16 +627,47 @@ void NeraDock::addVerseToList()
 	}
 	const Bible::Verse &verse = bible.verses().at(index);
 	/* The text is kept, so the entry survives a change of Bible. */
-	setList->add({{"type", "verse"}, {"title", bible.reference(verse)}, {"text", verse.text}});
+	setList->add({{"type", "verse"},
+		      {"title", bible.reference(verse)},
+		      {"text", verse.text},
+		      {"version", currentVersion()}});
 }
 
 /* A verse of the list is projected at once; a song opens on its pages. */
 void NeraDock::openEntry(const QJsonObject &entry)
 {
 	if (entry.value("type").toString() == QLatin1String("verse")) {
-		put(entry.value("text").toString(), entry.value("title").toString());
+		put(entry.value("text").toString(),
+		    entry.value("title").toString() + versionSuffix(entry.value("version").toString()));
 	} else if (songs->open(entry.value("id").toString())) {
 		tabs->setCurrentWidget(songs);
+	}
+}
+
+void NeraDock::step(int delta)
+{
+	QListWidget *target = list;
+	switch (tabs->currentIndex()) {
+	case 1:
+		target = songs->pages();
+		break;
+	case 2:
+		target = setList->entries();
+		break;
+	default:
+		break;
+	}
+	const int row = qBound(0, target->currentRow() + delta, target->count() - 1);
+	if (target->count() == 0 || (target->currentRow() >= 0 && row == target->currentRow())) {
+		return;
+	}
+	target->setCurrentRow(row);
+	if (QListWidgetItem *item = target->item(row)) {
+		if (target == setList->entries()) {
+			emit target->itemClicked(item);
+		} else {
+			emit target->itemActivated(item);
+		}
 	}
 }
 
@@ -652,9 +772,6 @@ void NeraDock::send()
 	if (detail.contains("marked")) {
 		detail["text"] = detail.take("marked");
 	}
-	QJsonObject style = stylePanel->style();
-	style["mode"] = projection ? "projection" : "live";
-	/* The page runs in a browser source: local files are reached as http://absolute/<path>. */
 	/* Local pictures and videos reach the page as http://absolute/<path>. */
 	const auto pageUrl = [](const QString &file) {
 		QString path = QUrl::fromLocalFile(file).toString().mid(7);
@@ -663,27 +780,45 @@ void NeraDock::send()
 		}
 		return QStringLiteral("http://absolute/") + path;
 	};
-	const QString image = style.value("backImage").toString();
-	if (!image.isEmpty() && QFileInfo::exists(image)) {
-		style["backImageUrl"] = pageUrl(image);
-	}
-	const QString video = style.value("backVideo").toString();
-	if (!video.isEmpty() && QFileInfo::exists(video)) {
-		style["backVideoUrl"] = pageUrl(video);
-	}
-	Outgoing out{style, cleared ? "nera-clear" : (live.isEmpty() ? nullptr : "nera-show"), detail, projection};
+	const auto prepare = [&](bool band) {
+		QJsonObject style = stylePanel->styleFor(band, songOnAir);
+		style["mode"] = band ? "live" : "projection";
+		const QString image = style.value("backImage").toString();
+		if (!image.isEmpty() && QFileInfo::exists(image)) {
+			style["backImageUrl"] = pageUrl(image);
+		}
+		const QString video = style.value("backVideo").toString();
+		if (!video.isEmpty() && QFileInfo::exists(video)) {
+			style["backVideoUrl"] = pageUrl(video);
+		}
+		return style;
+	};
+	Outgoing out{prepare(false), prepare(true), tr_("Nera.NdiSource").toUtf8(),
+		     cleared ? "nera-clear" : (live.isEmpty() ? nullptr : "nera-show"), detail, projection};
 	obs_enum_sources(
 		[](void *param, obs_source_t *source) {
 			if (isNeraSource(source)) {
 				const auto *message = static_cast<const Outgoing *>(param);
-				sendBrowserEvent(source, "nera-style", message->style);
+				/* The NDI source is always a lower third, whatever the mode of OBS; the other
+				 * sources follow the mode: Projection is full screen, Live is the lower third. */
+				OBSDataAutoRelease own = obs_source_get_settings(source);
+				if (QString::fromUtf8(obs_data_get_string(own, "local_file")).endsWith(QLatin1String("nera-stage.html"))) {
+					/* The stage display has its own look; it only needs the text. */
+					if (message->event) {
+						sendBrowserEvent(source, message->event, message->detail);
+					}
+					return true;
+				}
+				const bool ndi = message->ndiName == obs_source_get_name(source);
+				const bool band = ndi || !message->projection;
+				sendBrowserEvent(source, "nera-style", band ? message->bandStyle : message->screenStyle);
 				/* Only the source that matches the mode shows the text. */
 				OBSDataAutoRelease settings = obs_source_get_settings(source);
 				/* The page nera-screen.html adapts to the mode itself; the old separate
 				 * lower third page only shows in live mode. */
 				const bool oldBand = QString::fromUtf8(obs_data_get_string(settings, "local_file"))
 							     .endsWith(QLatin1String("nera-lower-thirds.html"));
-				if (message->event && (!oldBand || !message->projection)) {
+				if (message->event && (!oldBand || band)) {
 					sendBrowserEvent(source, message->event, message->detail);
 				} else if (message->event) {
 					sendBrowserEvent(source, "nera-clear", QJsonObject());
@@ -706,13 +841,6 @@ void NeraDock::addToScene(bool lowerThird)
 		return;
 	}
 	const bool here = addNeraTo(sceneSource, lowerThird);
-	if (QString::fromUtf8(obs_source_get_name(sceneSource)) != StageScene::sceneName()) {
-		const QByteArray stageName = StageScene::sceneName().toUtf8();
-		OBSSourceAutoRelease stage = obs_get_source_by_name(stageName.constData());
-		if (stage && obs_scene_from_source(stage)) {
-			addNeraTo(stage, lowerThird);
-		}
-	}
 	if (here) {
 		info->setText(tr_("Nera.Added"));
 	}
@@ -733,13 +861,8 @@ bool NeraDock::addNeraTo(obs_source_t *sceneSource, bool lowerThird)
 		return false;
 	}
 
-	/* The stage display gets a source of its own, so that resizing or filtering it
-	 * never changes what the program shows. */
-	const bool stage = QString::fromUtf8(obs_source_get_name(sceneSource)) == StageScene::sceneName();
-	QString sourceName = tr_(lowerThird ? "Nera.LowerThirdSource" : "Nera.ScreenSource");
-	if (stage) {
-		sourceName += QStringLiteral(" - ") + tr_("Nera.StageSuffix");
-	}
+	const bool stage = false;
+	const QString sourceName = tr_(lowerThird ? "Nera.LowerThirdSource" : "Nera.ScreenSource");
 	const QByteArray name = sourceName.toUtf8();
 	if (obs_scene_find_source(scene, name.constData())) {
 		info->setText(tr_("Nera.AlreadyThere"));

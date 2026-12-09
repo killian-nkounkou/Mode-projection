@@ -5,6 +5,11 @@
 #include <QBoxLayout>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QStringList>
+#include <QXmlStreamReader>
 #include <QInputDialog>
 #include <QSet>
 #include <QPair>
@@ -64,6 +69,66 @@ QStringList SongsTab::paginate(const QString &lyrics, int lines)
 	return pages;
 }
 
+namespace {
+
+/* Reads a song file: plain text (the name is the title), OpenLyrics or OpenSong. */
+bool readSongFile(const QString &path, QString &title, QString &lyrics)
+{
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return false;
+	}
+	const QByteArray data = file.readAll();
+	title = QFileInfo(path).completeBaseName();
+	if (!path.endsWith(QLatin1String(".xml"), Qt::CaseInsensitive) &&
+	    !path.endsWith(QLatin1String(".xmlx"), Qt::CaseInsensitive)) {
+		lyrics = QString::fromUtf8(data).replace(QStringLiteral("\r\n"), QStringLiteral("\n")).trimmed();
+		return !lyrics.isEmpty();
+	}
+	QXmlStreamReader xml(data);
+	QStringList verses; /* OpenLyrics */
+	QString block;      /* the verse being read */
+	bool inVerse = false;
+	QString openSong;
+	while (!xml.atEnd()) {
+		xml.readNext();
+		const QString name = xml.name().toString();
+		if (xml.isStartElement()) {
+			if (name == QLatin1String("verse")) {
+				inVerse = true;
+				block.clear();
+			} else if (name == QLatin1String("br") && inVerse) {
+				block += QLatin1Char('\n');
+			} else if (name == QLatin1String("title") && xml.readNext() == QXmlStreamReader::Characters &&
+				   verses.isEmpty()) {
+				title = xml.text().toString().trimmed();
+			} else if (name == QLatin1String("lyrics") && !data.contains("<verse")) {
+				openSong = xml.readElementText(); /* OpenSong: the text itself */
+			}
+		} else if (xml.isCharacters() && inVerse) {
+			block += xml.text().toString().trimmed();
+		} else if (xml.isEndElement() && name == QLatin1String("verse")) {
+			verses.append(block.trimmed());
+			inVerse = false;
+		}
+	}
+	if (!verses.isEmpty()) {
+		lyrics = verses.join(QStringLiteral("\n\n"));
+	} else {
+		QStringList lines;
+		for (QString line : openSong.split(QLatin1Char('\n'))) {
+			if (line.startsWith(QLatin1Char('.'))) {
+				continue; /* chords */
+			}
+			lines.append(line.trimmed());
+		}
+		lyrics = lines.join(QStringLiteral("\n")).trimmed();
+	}
+	return !lyrics.isEmpty();
+}
+
+} // namespace
+
 SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 {
 	const QJsonObject library = neraReadJson("songs.json").object();
@@ -100,7 +165,8 @@ SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 	auto *change = button("Nera.Edit");
 	auto *erase = button("LT.Remove");
 	auto *online = button("Nera.Online");
-	for (QPushButton *action : {create, change, erase, online}) {
+	auto *import = button("Nera.ImportSongs");
+	for (QPushButton *action : {create, change, erase, online, import}) {
 		actions->addWidget(action);
 	}
 	layout->addLayout(actions);
@@ -120,6 +186,23 @@ SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 	connect(change, &QPushButton::clicked, this, [this]() { edit(true); });
 	connect(erase, &QPushButton::clicked, this, &SongsTab::remove);
 	connect(online, &QPushButton::clicked, this, &SongsTab::searchOnline);
+	connect(import, &QPushButton::clicked, this, [this]() {
+		const QStringList files = QFileDialog::getOpenFileNames(this, neraText("Nera.ImportSongs"), QString(),
+									neraText("Nera.SongFilter"));
+		int count = 0;
+		for (const QString &path : files) {
+			QString title;
+			QString lyrics;
+			if (readSongFile(path, title, lyrics)) {
+				addSong(title, lyrics);
+				++count;
+			}
+		}
+		if (!files.isEmpty()) {
+			QMessageBox::information(this, neraText("Nera.ImportSongs"),
+						 neraText("Nera.SongsImported").arg(count).arg(files.size()));
+		}
+	});
 	connect(toList, &QPushButton::clicked, this, [this]() {
 		const int index = currentSong();
 		if (index >= 0) {
@@ -296,42 +379,6 @@ void curlGet(QObject *owner, const QString &url, const QList<QPair<QString, QStr
 	process->start(QStringLiteral("curl"), arguments);
 }
 
-/* Titles of the results of a web search for some words of a song, cleaned up so that they can be looked up in lrclib. */
-QStringList songGuesses(const QString &html)
-{
-	/* DuckDuckGo's page, then Bing's. */
-	static const QRegularExpression link(QStringLiteral("class=\"result__a\"[^>]*>(.*?)</a>|<h2[^>]*><a [^>]*>(.*?)</a>"),
-					     QRegularExpression::DotMatchesEverythingOption);
-	static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
-	static const QRegularExpression noise(
-		QStringLiteral("\\b(lyrics|paroles|parole|traduction|translation|lyric video|video|official|officiel|clip|"
-			       "genius|musixmatch|azlyrics|paroles\\.net|chords|accords|karaoke)\\b"),
-		QRegularExpression::CaseInsensitiveOption);
-	static const QRegularExpression sites(QStringLiteral("\\b[\\w-]+\\.(net|com|fr|org)\\b"), QRegularExpression::CaseInsensitiveOption);
-	static const QRegularExpression separators(QStringLiteral("\\s[-\\x{2013}\\x{2014}:]\\s|[()\\[\\]\"]"));
-
-	QStringList guesses;
-	auto matches = link.globalMatch(html);
-	while (matches.hasNext() && guesses.size() < 6) {
-		const QRegularExpressionMatch found = matches.next();
-		QString title = found.captured(1).isEmpty() ? found.captured(2) : found.captured(1);
-		title.remove(tags);
-		title.replace(QStringLiteral("&amp;"), QStringLiteral("&"))
-			.replace(QStringLiteral("&#x27;"), QStringLiteral("'"))
-			.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
-		/* "Artist - Song Lyrics | Genius Lyrics": keep what is before the site name. */
-		title = title.section(QLatin1Char('|'), 0, 0);
-		title.remove(sites);
-		title.remove(noise);
-		title.replace(separators, QStringLiteral(" "));
-		title = title.simplified();
-		if (title.size() >= 3 && !guesses.contains(title, Qt::CaseInsensitive)) {
-			guesses.append(title);
-		}
-	}
-	return guesses;
-}
-
 } // namespace
 
 /* Searches lrclib.net (titles and artists, the service Bible Song Pro uses) and,
@@ -384,88 +431,31 @@ void SongsTab::searchOnline()
 		if (words.size() < 3) {
 			return;
 		}
-		const int mine = ++*generation; /* answers of an older search are ignored */
+		const int mine = ++*generation; /* the answer of an older search is ignored */
 		results->clear();
 		lyrics->clear();
 		seen->clear();
 		state->setText(neraText("Nera.Searching"));
-		const auto pending = std::make_shared<int>(2); /* lrclib, web search */
-		const auto failure = std::make_shared<QString>();
-		const auto finish = [list, label, pending, failure, generation, mine]() {
-			if (*generation != mine || --*pending > 0 || !list || !label) {
-				return;
-			}
-			if (!failure->isEmpty() && list->count() == 0) {
-				label->setText(neraText("Nera.NetworkError") + QLatin1Char('\n') + *failure);
-			} else {
-				label->setText(neraText("Nera.Results").arg(list->count()));
-			}
-		};
-		/* Songs of lrclib that match words of the title or artist; shows them as they come. */
-		const auto lookUp = [this, addItem, generation, mine](const QString &text, int most,
-								      const std::function<void()> &done) {
-			curlGet(this, QStringLiteral("https://lrclib.net/api/search"), {{QStringLiteral("q"), text}}, QString(),
-				[addItem, most, done, generation, mine](bool ok, const QByteArray &body, const QString &) {
-					if (*generation != mine) {
-						return;
-					}
-					if (ok) {
-						int added = 0;
-						for (const QJsonValue value : QJsonDocument::fromJson(body).array()) {
-							const QJsonObject song = value.toObject();
-							const QString lyricsText = song.value("plainLyrics").toString();
-							if (!lyricsText.isEmpty() && added < most) {
-								addItem(song.value("trackName").toString(),
-									song.value("artistName").toString(), lyricsText);
-								added++;
-							}
-						}
-					}
-					done();
-				});
-		};
-
-		lookUp(words, 30, [finish, failure]() { finish(); });
-		/* The words of a song are not searchable in lrclib: ask the web which songs they belong to.
-		 * DuckDuckGo first, Bing when it gives nothing. */
-		const QString browser = QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-						       "(KHTML, like Gecko) Version/17.0 Safari/605.1.15");
-		const QString question = QStringLiteral("paroles ") + words + QStringLiteral(" chant");
-		const auto useGuesses = [lookUp, finish, pending](const QStringList &guesses) {
-			*pending += static_cast<int>(guesses.size());
-			for (const QString &guess : guesses) {
-				lookUp(guess, 2, [finish]() { finish(); });
-			}
-			finish();
-		};
-		curlGet(
-			this, QStringLiteral("https://html.duckduckgo.com/html/"), {{QStringLiteral("q"), question}}, QString(),
-			[this, useGuesses, failure, finish, generation, mine, question, browser](bool ok, const QByteArray &body,
-												  const QString &error) {
-				if (*generation != mine) {
+		curlGet(this, QStringLiteral("https://lrclib.net/api/search"), {{QStringLiteral("q"), words}}, QString(),
+			[addItem, list, label, generation, mine](bool ok, const QByteArray &body, const QString &error) {
+				if (*generation != mine || !list || !label) {
 					return;
 				}
-				const QStringList guesses = ok ? songGuesses(QString::fromUtf8(body)) : QStringList();
-				if (!guesses.isEmpty()) {
-					useGuesses(guesses);
+				if (!ok) {
+					label->setText(neraText("Nera.NetworkError") + QLatin1Char('\n') + error);
 					return;
 				}
-				curlGet(
-					this, QStringLiteral("https://www.bing.com/search"),
-					{{QStringLiteral("q"), question}, {QStringLiteral("setlang"), QStringLiteral("fr")}}, QString(),
-					[useGuesses, failure, finish, generation, mine, ok, error](bool bingOk, const QByteArray &page,
-												   const QString &bingError) {
-						if (*generation != mine) {
-							return;
-						}
-						if (!bingOk && !ok) {
-							*failure = error.isEmpty() ? bingError : error;
-						}
-						useGuesses(bingOk ? songGuesses(QString::fromUtf8(page)) : QStringList());
-					},
-					browser);
-			},
-			browser);
+				for (const QJsonValue value : QJsonDocument::fromJson(body).array()) {
+					const QJsonObject song = value.toObject();
+					const QString text = song.value("plainLyrics").toString();
+					if (!text.isEmpty()) {
+						addItem(song.value("trackName").toString(), song.value("artistName").toString(), text);
+					}
+				}
+				/* Words of a song cannot be searched: when the title is not found, the song is typed by hand. */
+				label->setText(list->count() > 0 ? neraText("Nera.Results").arg(list->count())
+								 : neraText("Nera.NotFound"));
+			});
 	};
 
 	/* Suggestions appear while typing, a short pause after the last key. */
