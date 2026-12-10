@@ -19,6 +19,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QLabel>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -199,6 +200,12 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	view->setPlaceholderText(tr_("Nera.OnAir"));
 	outer->addWidget(view);
 
+	nextLabel = new QLabel();
+	nextLabel->setWordWrap(true);
+	nextLabel->setStyleSheet(QStringLiteral("color: %1;").arg(palette().color(QPalette::PlaceholderText).name()));
+	nextLabel->hide();
+	outer->addWidget(nextLabel);
+
 	auto *previewRow = new QHBoxLayout();
 	previewBox = new QCheckBox(tr_("Nera.Preview"));
 	goButton = new QPushButton(tr_("Nera.Go"));
@@ -219,11 +226,12 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	bottom->addWidget(ndi);
 	bottom->addStretch();
 	bottom->addWidget(clear);
-	auto *help = new QPushButton(QStringLiteral("?"));
-	help->setFixedWidth(30);
+	auto *help = new QToolButton();
+	help->setText(tr_("Nera.HelpShort"));
 	help->setToolTip(tr_("Nera.HelpTitle"));
-	connect(help, &QPushButton::clicked, this, [this]() { neraShowHelp(this); });
-	bottom->addWidget(help);
+	help->setAutoRaise(true);
+	connect(help, &QToolButton::clicked, this, [this]() { neraShowHelp(this); });
+	tabs->setCornerWidget(help, Qt::TopRightCorner);
 	outer->addLayout(bottom);
 
 	connect(import, &QPushButton::clicked, this, &NeraDock::importBible);
@@ -334,26 +342,34 @@ void NeraDock::setProjection(bool enabled)
 	send();
 }
 
-/* DistroAV only sends a source that is showing somewhere: this one is not in a scene, so it is kept showing. */
+/* DistroAV only sends a source that is drawn. The NDI source is in no scene, so a view of its own draws it:
+ * it then moves whatever scene the program shows. */
 void NeraDock::holdNdi()
 {
-	if (ndiHeld) {
+	if (ndiView) {
 		return;
 	}
 	const QByteArray name = tr_("Nera.NdiSource").toUtf8();
-	obs_source_t *source = obs_get_source_by_name(name.constData());
-	if (source) {
-		obs_source_inc_showing(source);
-		ndiHeld = source;
+	OBSSourceAutoRelease source = obs_get_source_by_name(name.constData());
+	if (!source) {
+		return;
+	}
+	ndiView = obs_view_create();
+	obs_view_set_source(ndiView, 0, source);
+	if (!obs_view_add(ndiView)) {
+		obs_view_set_source(ndiView, 0, nullptr);
+		obs_view_destroy(ndiView);
+		ndiView = nullptr;
 	}
 }
 
 void NeraDock::releaseNdi()
 {
-	if (ndiHeld) {
-		obs_source_dec_showing(ndiHeld);
-		obs_source_release(ndiHeld);
-		ndiHeld = nullptr;
+	if (ndiView) {
+		obs_view_remove(ndiView);
+		obs_view_set_source(ndiView, 0, nullptr);
+		obs_view_destroy(ndiView);
+		ndiView = nullptr;
 	}
 }
 
@@ -591,10 +607,51 @@ void NeraDock::showContext(int verseIndex)
 	list->setFocus();
 }
 
+/* The next verse, page of the song or entry of the list, from the list the text came from. */
+QString NeraDock::nextText() const
+{
+	QListWidget *source = list;
+	switch (tabs->currentIndex()) {
+	case 1:
+		source = songs->pages();
+		break;
+	case 2:
+		source = setList->entries();
+		break;
+	default:
+		break;
+	}
+	QListWidgetItem *current = source->currentItem();
+	if (!current) {
+		return QString();
+	}
+	const QListWidgetItem *item = source->item(source->row(current) + 1);
+	if (!item) {
+		return QString();
+	}
+	if (source == list) {
+		const int index = item->data(Qt::UserRole).toInt();
+		if (index < 0 || index >= bible.verses().size()) {
+			return QString();
+		}
+		const Bible::Verse &verse = bible.verses().at(index);
+		return bible.reference(verse) + QStringLiteral(" - ") + verse.text;
+	}
+	return item->text();
+}
+
 void NeraDock::put(const QString &text, const QString &reference, bool song)
 {
 	songOnAir = song;
 	onAir = {{"text", text}, {"reference", reference}};
+	const QString next = nextText();
+	if (!next.isEmpty()) {
+		onAir["next"] = next;
+	}
+	nextLabel->setVisible(!next.isEmpty());
+	nextLabel->setText(tr_("Nera.Next") + QLatin1Char(' ') + QFontMetrics(nextLabel->font()).elidedText(
+									     QString(next).replace(QLatin1Char('\n'), QLatin1Char(' ')),
+									     Qt::ElideRight, 2 * qMax(200, nextLabel->width())));
 	marks.clear();
 	showOnAir();
 	pending = previewBox->isChecked();
@@ -679,6 +736,7 @@ void NeraDock::clearOutput()
 	goButton->setEnabled(false);
 	marks.clear();
 	cleared = true;
+	nextLabel->hide();
 	showOnAir();
 	send();
 	resend.start();

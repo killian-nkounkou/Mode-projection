@@ -13,7 +13,7 @@ namespace {
 /* Everything the panels save in the configuration folder. */
 const QStringList &savedFiles()
 {
-	static const QStringList files = {"settings.json", "options.json", "widescene.json",      "songs.json",       "setlist.json",
+	static const QStringList files = {"settings.json", "options.json",      "songs.json",       "setlist.json",
 					  "screen-style.json",  "screen-style-song.json",
 					  "live-style.json",    "live-style-song.json", "bible.txt"};
 	return files;

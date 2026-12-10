@@ -18,7 +18,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "lt-editor.hpp"
 #include "nera-backup.hpp"
-#include "wide-scene.hpp"
 #include "nera-dock.hpp"
 #include "projection-mode.hpp"
 #include "stage-scene.hpp"
@@ -115,11 +114,6 @@ static void menuImport(void *)
 	neraImportSettings(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
 }
 
-static void menuWide(void *)
-{
-	neraWideSceneDialog(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
-}
-
 static void menuHelp(void *)
 {
 	neraShowHelp(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
@@ -146,7 +140,6 @@ bool obs_module_load(void)
 	keyPrevious = obs_hotkey_register_frontend("nera.previous", obs_module_text("Nera.KeyPrevious"), hotkey,
 						   reinterpret_cast<void *>(static_cast<intptr_t>(-1)));
 	keyClear = obs_hotkey_register_frontend("nera.clear", obs_module_text("Nera.KeyClear"), hotkey, nullptr);
-	obs_frontend_add_tools_menu_item(obs_module_text("Wide.Menu"), menuWide, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuExport"), menuExport, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuImport"), menuImport, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuHelp"), menuHelp, nullptr);

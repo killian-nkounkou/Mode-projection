@@ -72,7 +72,8 @@ private:
 	QJsonObject live;    /* what the screen shows */
 	bool projection = false;
 	bool songOnAir = false;      /* a song is shown, not a verse: it may have its own style */
-	obs_source_t *ndiHeld = nullptr; /* the NDI source, kept showing so that DistroAV sends it */
+	/* The NDI source is drawn by a view of its own, so that DistroAV sends it whatever scene is on program. */
+	obs_view_t *ndiView = nullptr;
 	void holdNdi();
 	void releaseNdi();
 	bool pending = false; /* shown in the box, not yet on screen */
@@ -80,6 +81,8 @@ private:
 	QPushButton *goButton = nullptr;
 	QList<QPair<int, int>> marks; /* highlighted ranges of the plain text */
 	QTextEdit *view = nullptr;
+	QLabel *nextLabel = nullptr;
+	QString nextText() const; /* what comes after the verse, page or entry on air */
 	bool cleared = false;
 	QList<int> lastFound; /* results of the last search, to come back to them */
 	QPushButton *backButton = nullptr;

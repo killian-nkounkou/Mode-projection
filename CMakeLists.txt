@@ -44,7 +44,6 @@ target_sources(
     src/nera-dock.hpp
     src/nera-common.hpp
     src/nera-backup.cpp
-    src/wide-scene.cpp
     src/nera-extras.cpp
     src/nera-extras.hpp
     src/nera-songs.cpp
