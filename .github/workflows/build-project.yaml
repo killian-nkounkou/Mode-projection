@@ -1,3 +1,4 @@
+
 name: Build Project
 on:
   workflow_call:
@@ -41,9 +42,8 @@ jobs:
               fi
               ;;
             push)
-              config_data=('codesign:true' 'notarize:false' 'package:true' 'config:RelWithDebInfo')
+              config_data=('codesign:false' 'notarize:false' 'package:true' 'config:RelWithDebInfo')
               if [[ ${GITHUB_REF_NAME} =~ [0-9]+.[0-9]+.[0-9]+(-(rc|beta).+)? ]]; then
-                config_data[1]='notarize:true'
                 config_data[3]='config:Release'
               fi
               ;;
@@ -74,6 +74,7 @@ jobs:
   macos-build:
     name: Build for macOS 🍏
     runs-on: macos-15
+    timeout-minutes: 45
     needs: check-event
     defaults:
       run:
@@ -90,8 +91,15 @@ jobs:
           : Set Up Environment 🔧
           if (( ${+RUNNER_DEBUG} )) setopt XTRACE
 
-          print '::group::Enable Xcode 16.1'
-          sudo xcode-select --switch /Applications/Xcode_16.1.0.app/Contents/Developer
+          print '::group::Select Xcode 16'
+          setopt local_options numeric_glob_sort
+          local -a xcode_candidates=(/Applications/Xcode_16*.app(N))
+          if (( #xcode_candidates )) {
+            sudo xcode-select --switch ${xcode_candidates[-1]}/Contents/Developer
+          } else {
+            print 'No Xcode 16 found, keeping the default Xcode'
+          }
+          xcodebuild -version
           print '::endgroup::'
 
           print '::group::Clean Homebrew Environment'
@@ -289,6 +297,20 @@ jobs:
           target: x64
           config: ${{ needs.check-event.outputs.config }}
           package: ${{ fromJSON(needs.check-event.outputs.package) }}
+
+      - name: Build Installer 📦
+        run: |
+          # Build Installer 📦
+          $iscc = Join-Path ${Env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if ( -not (Test-Path $iscc) ) {
+            choco install innosetup -y --no-progress
+          }
+          $Config = '${{ needs.check-event.outputs.config }}'
+          & $iscc "/DAppVersion=${{ steps.setup.outputs.pluginVersion }}" `
+            "/DSourceDir=${{ github.workspace }}\release\${Config}" `
+            "/DOutputName=${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64-setup" `
+            installer\NERA.iss
+          if ( $LASTEXITCODE -ne 0 ) { exit $LASTEXITCODE }
 
       - name: Upload Artifacts 📡
         uses: actions/upload-artifact@v4
