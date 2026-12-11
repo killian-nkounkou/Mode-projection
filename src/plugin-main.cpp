@@ -18,15 +18,17 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "lt-editor.hpp"
 #include "nera-backup.hpp"
+#include "remote-server.hpp"
+#include "stage-scene.hpp"
 #include "nera-dock.hpp"
 #include "projection-mode.hpp"
-#include "stage-scene.hpp"
 
 #include <obs-module.h>
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
 
 #include <QApplication>
+#include <QJsonArray>
 #include <QMainWindow>
 #include <QPointer>
 #include <QTimer>
@@ -114,6 +116,15 @@ static void menuImport(void *)
 	neraImportSettings(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
 }
 
+static RemoteServer *remote = nullptr;
+
+static void menuRemote(void *)
+{
+	if (remote) {
+		neraRemoteDialog(static_cast<QMainWindow *>(obs_frontend_get_main_window()), remote);
+	}
+}
+
 static void menuHelp(void *)
 {
 	neraShowHelp(static_cast<QMainWindow *>(obs_frontend_get_main_window()));
@@ -140,15 +151,50 @@ bool obs_module_load(void)
 	keyPrevious = obs_hotkey_register_frontend("nera.previous", obs_module_text("Nera.KeyPrevious"), hotkey,
 						   reinterpret_cast<void *>(static_cast<intptr_t>(-1)));
 	keyClear = obs_hotkey_register_frontend("nera.clear", obs_module_text("Nera.KeyClear"), hotkey, nullptr);
+	obs_frontend_add_tools_menu_item(obs_module_text("Remote.Menu"), menuRemote, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuExport"), menuExport, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuImport"), menuImport, nullptr);
 	obs_frontend_add_tools_menu_item(obs_module_text("Nera.MenuHelp"), menuHelp, nullptr);
+	RemoteServer::Handler handler;
+	handler.state = []() {
+		QJsonObject state = nera ? nera->remoteState() : QJsonObject();
+		const QJsonObject stage = StageScene::state();
+		for (auto it = stage.begin(); it != stage.end(); ++it) {
+			state.insert(it.key(), it.value());
+		}
+		state.insert("lang", QString::fromUtf8(obs_module_text("Stage.Lang")));
+		return state;
+	};
+	handler.songs = []() { return nera ? nera->songTitles() : QJsonArray(); };
+	handler.act = [](const QString &action, const QJsonObject &arguments) {
+		if (action == QLatin1String("message")) {
+			StageScene::setMessage(arguments.value("text").toString());
+		} else if (nera && action == QLatin1String("addSong")) {
+			const QString title = arguments.value("title").toString().trimmed();
+			const QString lyrics = arguments.value("lyrics").toString().trimmed();
+			if (!title.isEmpty() && !lyrics.isEmpty()) {
+				nera->addSongFromRemote(title, lyrics);
+			}
+		} else if (nera && action == QLatin1String("next")) {
+			nera->step(1);
+		} else if (nera && action == QLatin1String("previous")) {
+			nera->step(-1);
+		} else if (nera && action == QLatin1String("clear")) {
+			nera->clearOutput();
+		} else if (nera && action == QLatin1String("select")) {
+			nera->select(arguments.value("row").toInt(-1));
+		}
+	};
+	remote = new RemoteServer(handler);
+	neraRemoteAutoStart(remote);
 	obs_log(LOG_INFO, "plugin loaded (version %s)", PLUGIN_VERSION);
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	delete remote;
+	remote = nullptr;
 	obs_hotkey_unregister(keyNext);
 	obs_hotkey_unregister(keyPrevious);
 	obs_hotkey_unregister(keyClear);

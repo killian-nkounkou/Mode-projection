@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>NERA</title>
+<style>
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #0b0c10; color: #f2f3f5; padding: 14px; padding-bottom: 40px; }
+  .card { background: #15181e; border: 1px solid #262a33; border-radius: 20px; padding: 16px 18px; margin-bottom: 12px; }
+  .label { font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: #7d8594; font-weight: 600; margin-bottom: 8px; }
+  input, textarea { font: inherit; color: inherit; background: #0f1116; border: 1px solid #2d323d; border-radius: 14px; padding: 14px; width: 100%; margin-bottom: 10px; }
+  textarea { height: 38vh; resize: vertical; line-height: 1.4; }
+  button { font: inherit; font-weight: 600; color: #f2f3f5; background: #2b4a8f; border: 1px solid #3a5fb5; border-radius: 16px; padding: 16px; width: 100%; }
+  button:active { opacity: 0.8; }
+  #status { text-align: center; margin: 10px 0; min-height: 20px; color: #8fd19a; }
+  #status.error { color: #ff8a8a; }
+  .song { padding: 8px 0; border-bottom: 1px solid #20242c; font-size: 15px; }
+  #list { max-height: 30vh; overflow-y: auto; }
+  a { color: #8fb0ff; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="label" id="lNew"></div>
+    <input id="title" maxlength="120">
+    <textarea id="lyrics"></textarea>
+    <button id="add"></button>
+    <div id="status"></div>
+  </div>
+  <div class="card"><div class="label" id="lList"></div><div id="list"></div></div>
+  <div style="text-align:center"><a href="/" id="back"></a></div>
+<script>
+const urlCode = new URLSearchParams(location.search).get('code');
+if (urlCode) { localStorage.setItem('neraCode', urlCode); }
+const fr = (navigator.language || 'en').toLowerCase().startsWith('fr');
+const t = fr ? { newSong: 'Nouveau chant', title: 'Titre du chant', lyrics: 'Colle les paroles ici. Une ligne vide sépare les pages.', add: 'Ajouter à NERA', list: 'Chants déjà dans NERA', back: 'Télécommande', done: 'Chant ajouté.', need: 'Il faut un titre et des paroles.', lost: 'Ordinateur injoignable.', code: "Code d'accès NERA" }
+               : { newSong: 'New song', title: 'Song title', lyrics: 'Paste the lyrics here. A blank line starts a new page.', add: 'Add to NERA', list: 'Songs already in NERA', back: 'Remote', done: 'Song added.', need: 'A title and lyrics are needed.', lost: 'Computer out of reach.', code: 'NERA access code' };
+lNew.textContent = t.newSong; title.placeholder = t.title; lyrics.placeholder = t.lyrics;
+add.textContent = t.add; lList.textContent = t.list; back.textContent = t.back;
+let code = localStorage.getItem('neraCode') || '';
+
+async function call(path, body) {
+  const answer = await fetch('/api/' + path + '?code=' + encodeURIComponent(code), body === undefined ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(body) });
+  if (answer.status === 401) {
+    code = prompt(t.code) || ''; localStorage.setItem('neraCode', code);
+    return null;
+  }
+  return answer.json();
+}
+function say(message, error) { status.textContent = message; status.className = error ? 'error' : ''; }
+async function refresh() {
+  try {
+    const titles = await call('songs');
+    if (!titles) { if (code) refresh(); return; }
+    list.textContent = '';
+    titles.forEach(name => { const d = document.createElement('div'); d.className = 'song'; d.textContent = name; list.appendChild(d); });
+  } catch (e) { say(t.lost, true); }
+}
+add.onclick = async () => {
+  if (!title.value.trim() || !lyrics.value.trim()) { say(t.need, true); return; }
+  try {
+    const answer = await call('addSong', { title: title.value, lyrics: lyrics.value });
+    if (!answer) return;
+    title.value = ''; lyrics.value = ''; say(t.done, false); refresh();
+  } catch (e) { say(t.lost, true); }
+};
+refresh();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 #include "bible.hpp"
 
 #include <obs.h>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QPair>
@@ -40,6 +41,11 @@ public:
 
 	/* Next (+1) or previous (-1) verse, song page or list entry, as the keyboard shortcuts ask. */
 	void step(int delta);
+	/* For the phone: what is on screen, the list being browsed, and a choice in that list. */
+	QJsonObject remoteState() const;
+	void select(int row);
+	QJsonArray songTitles() const;
+	void addSongFromRemote(const QString &title, const QString &lyrics);
 	void clearOutput();
 
 private:

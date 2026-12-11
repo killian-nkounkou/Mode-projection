@@ -18,7 +18,9 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QLabel>
+#include <QScrollArea>
 #include <QToolButton>
 #include <QLineEdit>
 #include <QListWidget>
@@ -110,7 +112,18 @@ private:
 
 NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 {
-	auto *outer = new QVBoxLayout(this);
+	/* Everything sits in a scroll area, so that the panel stays usable on a small screen. */
+	auto *scroll = new QScrollArea(this);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	auto *content = new QWidget();
+	scroll->setWidget(content);
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->addWidget(scroll);
+
+	auto *outer = new QVBoxLayout(content);
 	tabs = new QTabWidget();
 	outer->addWidget(tabs, 1);
 
@@ -202,7 +215,9 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 
 	nextLabel = new QLabel();
 	nextLabel->setWordWrap(true);
-	nextLabel->setStyleSheet(QStringLiteral("color: %1;").arg(palette().color(QPalette::PlaceholderText).name()));
+	nextLabel->setStyleSheet(
+		QStringLiteral("color: %1; font-size: 15px; padding: 8px 10px; border: 1px solid %1; border-radius: 8px;")
+			.arg(QStringLiteral("#9099a8")));
 	nextLabel->hide();
 	outer->addWidget(nextLabel);
 
@@ -651,7 +666,7 @@ void NeraDock::put(const QString &text, const QString &reference, bool song)
 	nextLabel->setVisible(!next.isEmpty());
 	nextLabel->setText(tr_("Nera.Next") + QLatin1Char(' ') + QFontMetrics(nextLabel->font()).elidedText(
 									     QString(next).replace(QLatin1Char('\n'), QLatin1Char(' ')),
-									     Qt::ElideRight, 2 * qMax(200, nextLabel->width())));
+									     Qt::ElideRight, 4 * qMax(200, nextLabel->width())));
 	marks.clear();
 	showOnAir();
 	pending = previewBox->isChecked();
@@ -701,21 +716,23 @@ void NeraDock::openEntry(const QJsonObject &entry)
 	}
 }
 
-void NeraDock::step(int delta)
+/* The list the keyboard shortcuts and the phone work on: the one of the tab on display. */
+static QListWidget *activeList(const QTabWidget *tabs, QListWidget *bibleList, SongsTab *songs, SetList *setList)
 {
-	QListWidget *target = list;
 	switch (tabs->currentIndex()) {
 	case 1:
-		target = songs->pages();
-		break;
+		return songs->pages();
 	case 2:
-		target = setList->entries();
-		break;
+		return setList->entries();
 	default:
-		break;
+		return bibleList;
 	}
-	const int row = qBound(0, target->currentRow() + delta, target->count() - 1);
-	if (target->count() == 0 || (target->currentRow() >= 0 && row == target->currentRow())) {
+}
+
+void NeraDock::select(int row)
+{
+	QListWidget *target = activeList(tabs, list, songs, setList);
+	if (row < 0 || row >= target->count()) {
 		return;
 	}
 	target->setCurrentRow(row);
@@ -726,6 +743,42 @@ void NeraDock::step(int delta)
 			emit target->itemActivated(item);
 		}
 	}
+}
+
+QJsonArray NeraDock::songTitles() const
+{
+	return songs->titles();
+}
+
+void NeraDock::addSongFromRemote(const QString &title, const QString &lyrics)
+{
+	songs->addFromRemote(title, lyrics);
+}
+
+void NeraDock::step(int delta)
+{
+	QListWidget *target = activeList(tabs, list, songs, setList);
+	const int row = qBound(0, target->currentRow() + delta, target->count() - 1);
+	if (target->count() == 0 || (target->currentRow() >= 0 && row == target->currentRow())) {
+		return;
+	}
+	select(row);
+}
+
+QJsonObject NeraDock::remoteState() const
+{
+	QJsonArray items;
+	const QListWidget *source = activeList(tabs, list, songs, setList);
+	const int count = qMin(source->count(), 300);
+	for (int i = 0; i < count; ++i) {
+		items.append(source->item(i)->text().left(160));
+	}
+	QJsonObject state = {{"text", live.value("text").toString()},
+			     {"reference", live.value("reference").toString()},
+			     {"next", live.value("next").toString()},
+			     {"items", items},
+			     {"row", source->currentRow()}};
+	return state;
 }
 
 void NeraDock::clearOutput()

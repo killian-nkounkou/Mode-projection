@@ -16,6 +16,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -241,7 +242,14 @@ QWidget *ProjectionMode::createProjectionPage()
 	});
 
 	layout->addStretch();
-	return page;
+
+	/* On a small screen the controls scroll instead of pushing the window out. */
+	auto *scroll = new QScrollArea(stack);
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setWidget(page);
+	return scroll;
 }
 
 bool ProjectionMode::outputsActive() const

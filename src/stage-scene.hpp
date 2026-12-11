@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
 
 /* The stage display is an ordinary OBS scene: a dark background, a mirror of
@@ -19,5 +20,8 @@ QString sceneName();
 void setClock(const QString &text);
 void setTimer(const QString &text);
 void setMessage(const QString &text);
+
+/* What the stage display shows now (clock, timer, message), for the phone pages. */
+QJsonObject state();
 
 } // namespace StageScene

@@ -210,6 +210,11 @@ bool ensure()
 	return true;
 }
 
+QJsonObject state()
+{
+	return {{"clock", clockText}, {"timer", timerText}, {"message", messageText}};
+}
+
 void setClock(const QString &text)
 {
 	clockText = text;

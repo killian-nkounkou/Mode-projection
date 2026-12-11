@@ -5,6 +5,10 @@
 <style>
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+  body.remote { background: #0b0c10; }
+  body.remote #program { display: none; }
+  body.remote #message { top: 220px; height: 836px; }
   body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #f2f3f5; }
   .card { position: absolute; background: #15181e; border: 1px solid #262a33; border-radius: 28px; padding: 28px 36px; overflow: hidden; }
   .label { font-size: 22px; letter-spacing: 0.18em; text-transform: uppercase; color: #7d8594; font-weight: 600; }
@@ -13,8 +17,8 @@
   #text { font-size: 72px; line-height: 1.28; white-space: pre-wrap; }
   #text mark { background: none; color: #ffcf5c; }
   #ref { margin-top: 18px; font-size: 34px; color: #7d8594; }
-  #next { margin-top: 20px; padding-top: 18px; border-top: 1px solid #262a33; font-size: 30px; line-height: 1.3; color: #5f6675; max-height: 120px; overflow: hidden; }
-  #next b { font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; font-size: 20px; margin-right: 12px; }
+  #next { margin-top: 20px; padding-top: 18px; border-top: 1px solid #262a33; font-size: 44px; line-height: 1.25; color: #9aa3b5; max-height: 170px; overflow: hidden; }
+  #next b { display: block; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; font-size: 22px; color: #7d8594; margin-bottom: 6px; }
   #clock { left: 980px; top: 24px; width: 446px; height: 172px; }
   #timer { left: 1450px; top: 24px; width: 446px; height: 172px; }
   .big { position: absolute; left: 36px; bottom: 16px; font-size: 84px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -32,15 +36,19 @@
 </style>
 </head>
 <body>
+<div id="stage">
   <div class="card" id="main"><div class="label" id="lMain"></div><div id="body"><div id="text"></div><div id="ref"></div></div><div id="next"></div></div>
   <div class="card" id="clock"><div class="label" id="lClock"></div><div class="big" id="clockText">--:--</div></div>
   <div class="card" id="timer"><div class="label" id="lTimer"></div><div class="big" id="timerText">--:--</div></div>
   <div class="card" id="program"></div>
   <div class="card" id="message"><div class="label" id="lMessage"></div><div id="messageText" class="empty"></div></div>
+</div>
 <script>
+const urlCode = new URLSearchParams(location.search).get('code');
+if (urlCode) { localStorage.setItem('neraCode', urlCode); }
 const texts = {
-  fr: { next: 'Suivant', main: 'Chants / Versets', clock: 'Heure', timer: 'Chrono', message: 'Message', none: 'Aucun message' },
-  en: { next: 'Next', main: 'Songs / Verses', clock: 'Time', timer: 'Timer', message: 'Message', none: 'No message' }
+  fr: { next: 'Suivant', main: 'Chants / Versets', clock: 'Heure', timer: 'Chrono', message: 'Message', none: 'Aucun message', code: "Code d'accès NERA" },
+  en: { next: 'Next', main: 'Songs / Verses', clock: 'Time', timer: 'Timer', message: 'Message', none: 'No message', code: 'NERA access code' }
 };
 let words = texts.en;
 function setLanguage(code) {
@@ -65,8 +73,7 @@ function fitMain() {
   const limit = () => text.scrollHeight + ref.offsetHeight + 18 > body.clientHeight;
   while (size > 28 && limit()) { size -= 2; text.style.fontSize = size + 'px'; }
 }
-window.addEventListener('nera-show', event => {
-  const detail = event.detail || {};
+function showVerse(detail) {
   text.textContent = '';
   String(detail.text || '').split('==').forEach((part, index) => {
     if (!part) return;
@@ -81,10 +88,11 @@ window.addEventListener('nera-show', event => {
     nextBox.appendChild(label); nextBox.appendChild(document.createTextNode(String(detail.next).replace(/\n/g, ' ')));
   }
   fitMain();
-});
-window.addEventListener('nera-clear', () => { text.textContent = ''; ref.textContent = ''; document.getElementById('next').textContent = ''; });
-window.addEventListener('stage-state', event => {
-  const s = event.detail || {};
+}
+function clearVerse() { text.textContent = ''; ref.textContent = ''; document.getElementById('next').textContent = ''; }
+window.addEventListener('nera-show', event => showVerse(event.detail || {}));
+window.addEventListener('nera-clear', clearVerse);
+function applyState(s) {
   if (s.lang) setLanguage(s.lang);
   clockText.textContent = s.clock || '--:--';
   const t = s.timer || '';
@@ -97,7 +105,39 @@ window.addEventListener('stage-state', event => {
   messageText.classList.toggle('empty', !m);
   message.classList.toggle('active', !!m);
   if (m) fit(messageText, messageText, 56, 24);
-});
+}
+window.addEventListener('stage-state', event => applyState(event.detail || {}));
+
+/* On a phone or a tablet: the page is served by NERA and asks it what to show. */
+if (location.pathname === '/stage') {
+  document.body.classList.add('remote');
+  const fitScreen = () => {
+    const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+    const box = document.getElementById('stage');
+    box.style.transform = 'scale(' + scale + ')';
+    box.style.left = Math.max(0, (innerWidth - 1920 * scale) / 2) + 'px';
+    box.style.top = Math.max(0, (innerHeight - 1080 * scale) / 2) + 'px';
+  };
+  addEventListener('resize', fitScreen); fitScreen();
+  let last = '';
+  const poll = async () => {
+    let code = localStorage.getItem('neraCode') || '';
+    try {
+      const answer = await fetch('/api/state?code=' + encodeURIComponent(code), { cache: 'no-store' });
+      if (answer.status === 401) {
+        code = prompt(words.code) || '';
+        localStorage.setItem('neraCode', code);
+      } else {
+        const s = await answer.json();
+        applyState(s);
+        const key = JSON.stringify([s.text, s.reference, s.next]);
+        if (key !== last) { last = key; if (s.text) showVerse(s); else clearVerse(); }
+      }
+    } catch (e) { /* the computer is out of reach: try again */ }
+    setTimeout(poll, 700);
+  };
+  poll();
+}
 </script>
 </body>
 </html>

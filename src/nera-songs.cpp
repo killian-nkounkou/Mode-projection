@@ -3,8 +3,13 @@
 #include "bible.hpp"
 
 #include <QBoxLayout>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDateTime>
+#include <QDir>
+#include <QSaveFile>
+#include <QHBoxLayout>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -129,6 +134,26 @@ bool readSongFile(const QString &path, QString &title, QString &lyrics)
 
 } // namespace
 
+namespace {
+
+const char *const INBOX = "NERA chants";
+const char *const DONE = "Déjà importés";
+constexpr qint64 MAX_SONG_FILE = 200 * 1024;
+constexpr int DEFAULT_KEEP_DAYS = 30;
+
+/* A file name made of letters and digits only. */
+QString safeName(const QString &title)
+{
+	QString name;
+	for (const QChar c : title) {
+		name += (c.isLetterOrNumber() || c == QLatin1Char(' ') || c == QLatin1Char('-')) ? c : QLatin1Char('_');
+	}
+	name = name.trimmed().left(80);
+	return name.isEmpty() ? QStringLiteral("chant") : name;
+}
+
+} // namespace
+
 SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 {
 	const QJsonObject library = neraReadJson("songs.json").object();
@@ -170,6 +195,20 @@ SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 		actions->addWidget(action);
 	}
 	layout->addLayout(actions);
+	auto *shared = button("Nera.Shared");
+	layout->addWidget(shared);
+	connect(shared, &QPushButton::clicked, this, &SongsTab::syncDialog);
+
+	/* The shared folder is looked at once a minute, and once at the start. */
+	{
+		const QJsonObject saved = neraReadJson("sync.json").object();
+		syncFolder = saved.value("folder").toString();
+		keepDays = saved.value("keepDays").toInt(DEFAULT_KEEP_DAYS);
+	}
+	syncTimer = new QTimer(this);
+	connect(syncTimer, &QTimer::timeout, this, [this]() { syncNow(); });
+	syncTimer->start(60 * 1000);
+	QTimer::singleShot(4000, this, [this]() { syncNow(); });
 
 	connect(filter, &QLineEdit::textChanged, this, [this]() { refreshSongs(); });
 	connect(songList, &QListWidget::currentRowChanged, this, [this]() { showPages(); });
@@ -280,6 +319,189 @@ bool SongsTab::open(const QString &id)
 	filter->clear();
 	refreshSongs(id);
 	return songList->currentItem() && songList->currentItem()->data(Qt::UserRole).toString() == id;
+}
+
+bool SongsTab::hasSong(const QString &title, const QString &lyrics) const
+{
+	for (const QJsonValue value : songs) {
+		const QJsonObject song = value.toObject();
+		if (song.value("title").toString().trimmed() == title.trimmed() &&
+		    song.value("lyrics").toString().trimmed() == lyrics.trimmed()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+int SongsTab::syncNow()
+{
+	if (syncFolder.isEmpty() || !QDir(syncFolder).exists()) {
+		return 0;
+	}
+	QDir inbox(QDir(syncFolder).filePath(QString::fromUtf8(INBOX)));
+	inbox.mkpath(QStringLiteral("."));
+	QDir done(inbox.filePath(QString::fromUtf8(DONE)));
+	done.mkpath(QStringLiteral("."));
+
+	int imported = 0;
+	const QDateTime settled = QDateTime::currentDateTime().addSecs(-20);
+	const QFileInfoList files =
+		inbox.entryInfoList({QStringLiteral("*.txt"), QStringLiteral("*.xml")}, QDir::Files);
+	for (const QFileInfo &info : files) {
+		/* A file still being uploaded by the sync program is left for the next round. */
+		if (info.size() <= 0 || info.size() > MAX_SONG_FILE || info.lastModified() > settled) {
+			continue;
+		}
+		QString title;
+		QString lyrics;
+		if (readSongFile(info.absoluteFilePath(), title, lyrics) && !hasSong(title, lyrics)) {
+			addFromRemote(title.left(200), lyrics.left(50000));
+			++imported;
+		}
+		const QString target = done.filePath(info.fileName());
+		QFile::remove(target);
+		QFile::rename(info.absoluteFilePath(), target);
+	}
+
+	/* The folder can empty itself (7 or 30 days); 0 keeps everything. */
+	const QDateTime limit = QDateTime::currentDateTime().addDays(-keepDays);
+	for (const QDir &folder : {inbox, done}) {
+		if (keepDays <= 0) {
+			break;
+		}
+		for (const QFileInfo &info : folder.entryInfoList(QDir::Files)) {
+			if (info.lastModified() < limit) {
+				QFile::remove(info.absoluteFilePath());
+			}
+		}
+	}
+	return imported;
+}
+
+bool SongsTab::sendSelected()
+{
+	const int index = currentSong();
+	if (index < 0 || syncFolder.isEmpty() || !QDir(syncFolder).exists()) {
+		return false;
+	}
+	const QJsonObject song = songs.at(index).toObject();
+	QDir inbox(QDir(syncFolder).filePath(QString::fromUtf8(INBOX)));
+	inbox.mkpath(QStringLiteral("."));
+	QSaveFile file(inbox.filePath(safeName(song.value("title").toString()) + QStringLiteral(".txt")));
+	if (!file.open(QIODevice::WriteOnly)) {
+		return false;
+	}
+	file.write(song.value("lyrics").toString().toUtf8());
+	return file.commit();
+}
+
+void SongsTab::syncDialog()
+{
+	QDialog dialog(this);
+	dialog.setWindowTitle(neraText("Nera.Shared"));
+	auto *layout = new QVBoxLayout(&dialog);
+	layout->setSizeConstraint(QLayout::SetFixedSize);
+	layout->setSpacing(10);
+	auto *intro = new QLabel(neraText("Nera.SharedIntro"));
+	intro->setWordWrap(true);
+	intro->setMinimumWidth(500);
+	layout->addWidget(intro);
+
+	auto *row = new QHBoxLayout();
+	auto *path = new QLineEdit(syncFolder);
+	path->setReadOnly(true);
+	path->setPlaceholderText(neraText("Nera.SharedNone"));
+	auto *choose = new QPushButton(neraText("Nera.SharedChoose"));
+	row->addWidget(path, 1);
+	row->addWidget(choose);
+	layout->addLayout(row);
+
+	auto *keepRow = new QHBoxLayout();
+	keepRow->addWidget(new QLabel(neraText("Nera.SharedKeep")));
+	auto *keep = new QComboBox();
+	keep->addItem(neraText("Nera.SharedKeep7"), 7);
+	keep->addItem(neraText("Nera.SharedKeep30"), 30);
+	keep->addItem(neraText("Nera.SharedKeepNever"), 0);
+	const int keepIndex = keep->findData(keepDays);
+	keep->setCurrentIndex(keepIndex < 0 ? 1 : keepIndex);
+	keepRow->addWidget(keep);
+	keepRow->addStretch();
+	layout->addLayout(keepRow);
+
+	auto *state = new QLabel();
+	state->setWordWrap(true);
+	layout->addWidget(state);
+	auto *actions = new QHBoxLayout();
+	auto *fetch = new QPushButton(neraText("Nera.SharedFetch"));
+	auto *send = new QPushButton(neraText("Nera.SharedSend"));
+	auto *stop = new QPushButton(neraText("Nera.SharedStop"));
+	actions->addWidget(fetch);
+	actions->addWidget(send);
+	actions->addStretch();
+	actions->addWidget(stop);
+	layout->addLayout(actions);
+	auto *note = new QLabel(neraText("Nera.SharedNote"));
+	note->setWordWrap(true);
+	note->setStyleSheet(QStringLiteral("color: #8a93a3;"));
+	layout->addWidget(note);
+
+	const auto refresh = [&]() {
+		const bool on = !syncFolder.isEmpty();
+		fetch->setEnabled(on);
+		send->setEnabled(on);
+		stop->setEnabled(on);
+		path->setText(syncFolder);
+	};
+	refresh();
+
+	connect(choose, &QPushButton::clicked, &dialog, [&]() {
+		const QString folder = QFileDialog::getExistingDirectory(&dialog, neraText("Nera.SharedChoose"), syncFolder);
+		if (folder.isEmpty()) {
+			return;
+		}
+		syncFolder = folder;
+		neraWriteJson("sync.json", QJsonDocument(QJsonObject{{"folder", folder}, {"keepDays", keepDays}}));
+		const int count = syncNow();
+		state->setText(neraText("Nera.SharedReady").arg(count));
+		refresh();
+	});
+	connect(keep, &QComboBox::currentIndexChanged, &dialog, [&]() {
+		keepDays = keep->currentData().toInt();
+		neraWriteJson("sync.json", QJsonDocument(QJsonObject{{"folder", syncFolder}, {"keepDays", keepDays}}));
+	});
+	connect(fetch, &QPushButton::clicked, &dialog, [&]() {
+		state->setText(neraText("Nera.SharedDone").arg(syncNow()));
+	});
+	connect(send, &QPushButton::clicked, &dialog, [&]() {
+		state->setText(neraText(sendSelected() ? "Nera.SharedSent" : "Nera.SharedNoSong"));
+	});
+	connect(stop, &QPushButton::clicked, &dialog, [&]() {
+		syncFolder.clear();
+		neraWriteJson("sync.json", QJsonDocument(QJsonObject{{"folder", QString()}, {"keepDays", keepDays}}));
+		state->setText(neraText("Nera.SharedOff"));
+		refresh();
+	});
+	dialog.exec();
+}
+
+QJsonArray SongsTab::titles() const
+{
+	QJsonArray result;
+	for (const QJsonValue value : songs) {
+		result.append(value.toObject().value("title").toString());
+	}
+	return result;
+}
+
+void SongsTab::addFromRemote(const QString &title, const QString &lyrics)
+{
+	const int index = currentSong();
+	const QString keep = index >= 0 ? songs.at(index).toObject().value("id").toString() : QString();
+	songs.append(QJsonObject{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+				 {"title", title.trimmed()},
+				 {"lyrics", lyrics.trimmed()}});
+	save();
+	refreshSongs(keep);
 }
 
 void SongsTab::addSong(const QString &title, const QString &lyrics)
