@@ -1,5 +1,5 @@
-; Installateur Windows de NERA : un seul fichier, sans droits administrateur.
-; Il copie le plugin dans le dossier des plugins d'OBS de l'utilisateur.
+﻿; Installateur Windows de NERA : un seul fichier, demande les droits administrateur.
+; Il copie le plugin dans le dossier des plugins d'OBS pour tous les utilisateurs (C:\ProgramData\obs-studio\plugins).
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -15,10 +15,11 @@ AppId={{6B1D5E0C-6B7B-4B8C-9C57-0A1E2D3C4B5A}
 AppName=NERA pour OBS
 AppVersion={#AppVersion}
 AppPublisher=killian-nkounkou
-DefaultDirName={userappdata}\obs-studio\plugins\mode-projection
+DefaultDirName={commonappdata}\obs-studio\plugins\mode-projection
 DisableDirPage=yes
+UsePreviousAppDir=no
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir=..\release
 OutputBaseFilename={#OutputName}
 Compression=lzma2
@@ -34,7 +35,8 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#SourceDir}\mode-projection\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SourceDir}\mode-projection\bin\64bit\*"; DestDir: "{app}\bin\64bit"; Excludes: "*.pdb"; Flags: ignoreversion
+Source: "{#SourceDir}\mode-projection\data\*"; DestDir: "{app}\data"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Code]
 function InitializeSetup(): Boolean;

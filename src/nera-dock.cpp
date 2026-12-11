@@ -13,6 +13,7 @@
 
 #include <QBoxLayout>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -110,6 +111,26 @@ private:
 
 } // namespace
 
+/* One value of options.json, changed without losing the others. */
+static void saveOption(const char *key, const QJsonValue &value)
+{
+	QJsonObject options = neraReadJson("options.json").object();
+	options[QString::fromUtf8(key)] = value;
+	neraWriteJson("options.json", QJsonDocument(options));
+}
+
+static QString highlightColorName()
+{
+	const QString name = neraReadJson("options.json").object().value("highlightColor").toString();
+	return QColor(name).isValid() ? name : QStringLiteral("#f1dc8c");
+}
+
+/* Dark text on a light highlight, light text on a dark one. */
+static QColor highlightTextColor(const QColor &back)
+{
+	return back.lightness() > 140 ? QColor(31, 31, 31) : QColor(255, 255, 255);
+}
+
 NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 {
 	/* Everything sits in a scroll area, so that the panel stays usable on a small screen. */
@@ -140,7 +161,7 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	versionBox->setChecked(neraReadJson("options.json").object().value("showVersion").toBool(false));
 	layout->addWidget(versionBox);
 	connect(versionBox, &QCheckBox::toggled, this, [this](bool on) {
-		neraWriteJson("options.json", QJsonDocument(QJsonObject{{"showVersion", on}}));
+		saveOption("showVersion", on);
 		/* What is on the screen follows at once. */
 		if (!onAir.isEmpty() && !songOnAir && !pending) {
 			QString reference = onAir.value("reference").toString();
@@ -236,8 +257,29 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	auto *clear = new QPushButton(tr_("Nera.Clear"));
 	bottom->addWidget(add);
 	auto *highlight = new QPushButton(tr_("Nera.Highlight"));
+	auto *highlightColor = new QToolButton();
+	highlightColor->setToolTip(tr_("Nera.HighlightColor"));
+	highlightColor->setFixedSize(28, 28);
+	const auto paintSwatch = [highlightColor]() {
+		highlightColor->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid #5a6270; border-radius: 6px; }")
+						      .arg(highlightColorName()));
+	};
+	paintSwatch();
+	connect(highlightColor, &QToolButton::clicked, this, [this, paintSwatch]() {
+		const QColor chosen = QColorDialog::getColor(QColor(highlightColorName()), this, tr_("Nera.HighlightColor"));
+		if (!chosen.isValid()) {
+			return;
+		}
+		saveOption("highlightColor", chosen.name());
+		paintSwatch();
+		showOnAir();
+		if (!pending && !live.isEmpty()) {
+			send();
+		}
+	});
 	auto *ndi = new QPushButton(tr_("Nera.Ndi"));
 	bottom->addWidget(highlight);
+	bottom->addWidget(highlightColor);
 	bottom->addWidget(ndi);
 	bottom->addStretch();
 	bottom->addWidget(clear);
@@ -803,8 +845,9 @@ void NeraDock::showOnAir()
 	QTextCursor cursor(view->document());
 	QTextCharFormat normal;
 	QTextCharFormat marked;
-	marked.setBackground(QColor(255, 225, 77));
-	marked.setForeground(Qt::black);
+	const QColor markBack(highlightColorName());
+	marked.setBackground(markBack);
+	marked.setForeground(highlightTextColor(markBack));
 	int at = 0;
 	auto flush = [&](int to, const QTextCharFormat &format) {
 		if (to > at) {
@@ -894,6 +937,8 @@ void NeraDock::send()
 	const auto prepare = [&](bool band) {
 		QJsonObject style = stylePanel->styleFor(band, songOnAir);
 		style["mode"] = band ? "live" : "projection";
+		style["markColor"] = highlightColorName();
+		style["markText"] = highlightTextColor(QColor(highlightColorName())).name();
 		const QString image = style.value("backImage").toString();
 		if (!image.isEmpty() && QFileInfo::exists(image)) {
 			style["backImageUrl"] = pageUrl(image);
