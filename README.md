@@ -1,31 +1,84 @@
-# Mode Projection
+# NERA pour OBS Studio
 
-Plugin pour OBS Studio (31.1 ou plus récent) destiné aux églises et aux associations.
+**NERA** affiche les versets de la Bible et les paroles des chants dans OBS Studio.
+Il est pensé pour les églises et les associations : un petit panneau, un clic pour
+choisir, un clic pour projeter. Il remplace Bible Song Pro, directement dans OBS,
+sans logiciel supplémentaire.
 
-- En haut de la fenêtre : **Live** ou **Projection**.
-- Le mode Studio est activé : Aperçu, Programme, transitions et barre à glisser.
-- **Écran de scène** : heure, compte à rebours avec titre (+5, +10, +15 min) et messages au prédicateur, dans une scène OBS
-  modifiable. Ajoutez-y la source Bible Song Pro avec « + » dans Sources.
-- La salle s'ouvre avec le projecteur habituel d'OBS (clic droit sur le Programme).
+![OBS avec le panneau NERA](docs/images/obs-vue.png)
 
-## NERA : Bible
+## Ce que fait NERA
 
-1. Menu **Docks → NERA**, puis **Importer XML…** (format Zefania ; aucune Bible n'est fournie).
-2. **Ajouter à la scène** : plein écran ou bandeau.
-3. Tapez `Jn 3 16` puis Entrée (une seconde Entrée projette), ou des mots comme `car Dieu`.
-4. Un clic sur un verset le projette ; **Effacer** le retire.
+- **Bible** : importe tes Bibles au format XML (Zefania), recherche par référence
+  ou par mots, affiche la version (par exemple « LS » pour Louis Segond) et montre le verset suivant.
+- **Chants** : bibliothèque, paroles découpées en pages, import de fichiers
+  .txt, OpenLyrics et OpenSong, recherche de paroles en ligne.
+- **Liste du culte** : l'ordre du programme, réorganisable en glissant.
+- **Aperçu avant projection** : tu vérifies, puis tu projettes.
+- **Surligneur** : met des mots en valeur, avec la couleur de ton choix.
+- **Live ou Projection** : un bandeau pour la diffusion en ligne, ou le plein écran pour la salle.
+- **Styles et thèmes** : polices, couleurs, fond image ou vidéo, et des thèmes prêts à l'emploi.
+- **Écran de scène** pour le prédicateur : texte en cours et suivant, heure, chrono, message, miroir du programme.
+- **Téléphone** : télécommande et écran de scène sur un téléphone, avec des QR codes. Rien à installer sur le téléphone.
+- **Chants depuis Google Drive** : dépose des paroles depuis un autre ordinateur ou un téléphone,
+  NERA les importe tout seul. Les fichiers sont supprimés après 7 jours, 30 jours ou jamais, au choix.
+- **NDI**, raccourcis clavier, export et import de tous les réglages.
 
-Onglets **Chants** (bibliothèque, lignes par page, recherche en ligne sur lrclib.net),
-**Liste** (déroulé du culte, à réordonner par glisser) et **Style** (plein écran, en direct).
+NERA suit la langue d'OBS (français ou anglais) et fonctionne sous Windows, macOS et Linux.
 
-## Lower Thirds (Bible Song Pro)
+## Installer
 
-1. Copiez `lower-thirds/lower-thirds.html` dans le dossier de Bible Song Pro.
-2. Ajoutez-le dans OBS comme source Navigateur, de la même façon que `BSP_display.html`,
-   en 1920 × 1080.
-3. Menu **Outils → Lower Thirds** : placez les éléments, réglez-les, puis **Appliquer au direct**.
+Il faut **OBS Studio 31.1 ou plus récent**. Télécharge le fichier de ton ordinateur sur la page
+[Releases](https://github.com/killian-nkounkou/mode-projection/releases), ferme OBS, puis installe :
 
-Ne renommez pas la scène « Écran de scène » ni ses sources « Scène - … ».
+| Ordinateur | Fichier | Installation |
+| --- | --- | --- |
+| Windows | `…windows-x64-setup.exe` | Double-clic, puis Suivant. NERA est copié dans `C:\ProgramData\obs-studio\plugins`. |
+| macOS | `….pkg` | Double-clic. Si macOS refuse : clic droit, **Ouvrir**. |
+| Linux | paquet de ta distribution | Installe-le avec ton gestionnaire de paquets. |
 
-Licence : GPL-2.0 ou ultérieure. Ce projet n'est pas affilié à OBS Project.
-Basé sur le modèle officiel obs-plugintemplate.
+Rouvre OBS : le panneau se trouve dans le menu **Docks → NERA**, et les outils dans le menu **Outils → NERA**.
+
+## Premiers pas
+
+1. Dans le panneau NERA, onglet **Bible**, clique sur **Importer XML…** et choisis ta Bible.
+2. Clique sur **Ajouter à la scène** pour placer l'affichage dans la scène OBS courante.
+3. Choisis un verset ou un chant, puis clique sur **Projeter**. **Effacer** vide l'écran.
+
+![Le panneau NERA](docs/images/dock-bible.png)
+
+Le **guide utilisateur** illustré explique tout le reste pas à pas : styles, écran de scène,
+téléphone, Google Drive, NDI et dépannage.
+
+<p>
+  <img src="docs/images/ecran-nuit.jpg" width="48%" alt="Verset avec surligneur">
+  <img src="docs/images/ecran-live.jpg" width="48%" alt="Mode Live, bandeau en bas de l'image">
+</p>
+
+## Téléphone et écran de scène
+
+**Outils → NERA - Contrôle par téléphone…** : coche *Activer l'accès par téléphone*, clique sur
+*Appliquer*, puis scanne le QR code voulu avec le téléphone, qui doit être sur le même Wi-Fi.
+
+![Contrôle par téléphone](docs/images/telephones.png)
+
+Sécurité : seules les personnes qui ont le code d'accès et sont sur ton réseau peuvent
+commander NERA. La connexion n'est pas chiffrée, évite les Wi-Fi publics. *Nouveau code*
+rend les anciens QR codes inutilisables.
+
+## Compiler depuis les sources
+
+NERA est un plugin OBS en C++ avec Qt 6, basé sur
+[obs-plugintemplate](https://github.com/obsproject/obs-plugintemplate). Les builds
+Windows, macOS et Linux sont faits par GitHub Actions à chaque envoi. Pour publier une version,
+crée un tag de la forme `0.30.0` : la Release est publiée avec les installateurs.
+
+```
+cmake --preset ubuntu-x86_64
+cmake --build --preset ubuntu-x86_64
+```
+
+## Licence
+
+GPL-2.0 ou ultérieure. Ce projet n'est pas affilié à OBS Project.
+Il ne modifie ni ne contient aucun fichier de Bible Song Pro.
