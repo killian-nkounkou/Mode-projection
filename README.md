@@ -5,8 +5,6 @@ Il est pensé pour les églises et les associations : un petit panneau, un clic 
 choisir, un clic pour projeter. Il remplace Bible Song Pro, directement dans OBS,
 sans logiciel supplémentaire.
 
-![OBS avec le panneau NERA](docs/images/obs-vue.png)
-
 ## Ce que fait NERA
 
 - **Bible** : importe tes Bibles au format XML (Zefania), recherche par référence
@@ -28,8 +26,7 @@ NERA suit la langue d'OBS (français ou anglais) et fonctionne sous Windows, mac
 
 ## Installer
 
-Il faut **OBS Studio 31.1 ou plus récent**. Télécharge le fichier de ton ordinateur sur la page
-[Releases](https://github.com/killian-nkounkou/mode-projection/releases), ferme OBS, puis installe :
+Il faut **OBS Studio 31.1 ou plus récent**. Télécharge le fichier de ton ordinateur, ferme OBS, puis installe :
 
 | Ordinateur | Fichier | Installation |
 | --- | --- | --- |
@@ -45,7 +42,7 @@ Rouvre OBS : le panneau se trouve dans le menu **Docks → NERA**, et les outils
 2. Clique sur **Ajouter à la scène** pour placer l'affichage dans la scène OBS courante.
 3. Choisis un verset ou un chant, puis clique sur **Projeter**. **Effacer** vide l'écran.
 
-![Le panneau NERA](docs/images/dock-bible.png)
+
 
 Le **guide utilisateur** illustré explique tout le reste pas à pas : styles, écran de scène,
 téléphone, Google Drive, NDI et dépannage.
@@ -60,7 +57,7 @@ téléphone, Google Drive, NDI et dépannage.
 **Outils → NERA - Contrôle par téléphone…** : coche *Activer l'accès par téléphone*, clique sur
 *Appliquer*, puis scanne le QR code voulu avec le téléphone, qui doit être sur le même Wi-Fi.
 
-![Contrôle par téléphone](docs/images/telephones.png)
+
 
 Sécurité : seules les personnes qui ont le code d'accès et sont sur ton réseau peuvent
 commander NERA. La connexion n'est pas chiffrée, évite les Wi-Fi publics. *Nouveau code*
