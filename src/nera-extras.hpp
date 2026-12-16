@@ -7,6 +7,8 @@
 
 class QListWidget;
 class QListWidgetItem;
+class QLabel;
+class ServiceBook;
 
 /* The order of the service: verses and songs, reordered by dragging. */
 class SetList : public QWidget {
@@ -17,14 +19,22 @@ public:
 	void add(const QJsonObject &entry);
 	QListWidget *entries() const { return list; }
 
+	/* Something has been shown on screen: it goes into the book of services. */
+	void logPlayed(const QString &title);
+
 signals:
 	void chosen(const QJsonObject &entry);
 
 private:
 	void append(const QJsonObject &entry);
 	void save() const;
+	QJsonArray plan() const;
+	void loadPlan(const QJsonArray &plan);
+	void showService();
 
 	QListWidget *list = nullptr;
+	QLabel *serviceLabel = nullptr;
+	ServiceBook *book = nullptr;
 };
 
 /* Font, colours, background and animation of the full screen text, applied

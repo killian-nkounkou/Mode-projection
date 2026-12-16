@@ -725,6 +725,15 @@ void NeraDock::go()
 	pending = false;
 	goButton->setEnabled(false);
 	cleared = false;
+	{
+		const QString reference = live.value("reference").toString();
+		QString title = reference;
+		if (title.isEmpty()) {
+			title = songOnAir ? songs->currentTitle()
+					  : live.value("text").toString().section(QLatin1Char('\n'), 0, 0).left(60);
+		}
+		setList->logPlayed(title);
+	}
 	send();
 	resend.start();
 }

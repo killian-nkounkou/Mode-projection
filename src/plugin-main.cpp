@@ -163,12 +163,17 @@ bool obs_module_load(void)
 			state.insert(it.key(), it.value());
 		}
 		state.insert("lang", QString::fromUtf8(obs_module_text("Stage.Lang")));
+		if (projectionMode) {
+			state.insert("timerInfo", projectionMode->timerInfo());
+		}
 		return state;
 	};
 	handler.songs = []() { return nera ? nera->songTitles() : QJsonArray(); };
 	handler.act = [](const QString &action, const QJsonObject &arguments) {
 		if (action == QLatin1String("message")) {
 			StageScene::setMessage(arguments.value("text").toString());
+		} else if (projectionMode && action == QLatin1String("timer")) {
+			projectionMode->remoteTimer(arguments.value("do").toString(), arguments.value("minutes").toInt());
 		} else if (nera && action == QLatin1String("addSong")) {
 			const QString title = arguments.value("title").toString().trimmed();
 			const QString lyrics = arguments.value("lyrics").toString().trimmed();

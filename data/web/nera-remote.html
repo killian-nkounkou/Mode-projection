@@ -23,6 +23,13 @@
   .item { padding: 12px 14px; border-bottom: 1px solid #20242c; font-size: 15px; line-height: 1.35; }
   .item.current { background: #25407a; border-radius: 10px; }
   a { color: #8fb0ff; }
+  #chrono { font-size: 54px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; margin: 2px 0 12px; }
+  #chrono.low { color: #ffa23a; }
+  #chrono.over { color: #ff5a5a; }
+  .row.tight { margin-bottom: 10px; }
+  .row.tight button { padding: 12px 2px; font-size: 14px; white-space: nowrap; }
+  button.chip.on { background: #25407a; border-color: #3a5fb5; }
+  button:disabled { opacity: 0.4; }
   #info { display: none; text-align: center; color: #ff8a8a; font-size: 14px; margin-bottom: 10px; }
 </style>
 </head>
@@ -40,13 +47,20 @@
     <input id="message" maxlength="140">
     <div class="row"><button id="send"></button><button id="erase"></button></div>
   </div>
+  <div class="card">
+    <div class="label" id="lTimer"></div>
+    <div id="chrono">--:--</div>
+    <div class="row tight"><button class="go" id="tToggle"></button><button id="tReset"></button></div>
+    <div class="row tight"><button id="tAdd5">+5</button><button id="tAdd10">+10</button><button id="tAdd15">+15</button></div>
+    <div class="row tight" id="tChips"></div>
+  </div>
   <div class="card"><div class="label" id="lList"></div><div id="items"></div></div>
   <div style="text-align:center;margin-top:8px"><a href="/stage" id="stageLink"></a> · <a href="/songs" id="songsLink"></a></div>
 <script>
 const fr = (navigator.language || 'en').toLowerCase().startsWith('fr');
-const t = fr ? { now: 'À l\'écran', next: 'Ensuite', message: 'Message pour la scène', list: 'Liste', clear: 'Effacer l\'écran', send: 'Envoyer', erase: 'Retirer', stage: 'Écran de scène', songs: 'Ajouter un chant', code: 'Code d\'accès NERA', lost: 'Ordinateur injoignable…', nothing: 'Rien à l\'écran' }
-               : { now: 'On screen', next: 'Next', message: 'Message for the stage', list: 'List', clear: 'Clear screen', send: 'Send', erase: 'Remove', stage: 'Stage display', songs: 'Add a song', code: 'NERA access code', lost: 'Computer out of reach…', nothing: 'Nothing on screen' };
-lNow.textContent = t.now; lNext.textContent = t.next; lMessage.textContent = t.message; lList.textContent = t.list;
+const t = fr ? { now: 'À l\'écran', next: 'Ensuite', message: 'Message pour la scène', list: 'Liste', timer: 'Chrono', start: 'Démarrer', pause: 'Pause', reset: 'Remise à zéro', min: 'min', clear: 'Effacer l\'écran', send: 'Envoyer', erase: 'Retirer', stage: 'Écran de scène', songs: 'Ajouter un chant', code: 'Code d\'accès NERA', lost: 'Ordinateur injoignable…', nothing: 'Rien à l\'écran' }
+               : { now: 'On screen', next: 'Next', message: 'Message for the stage', list: 'List', timer: 'Timer', start: 'Start', pause: 'Pause', reset: 'Reset', min: 'min', clear: 'Clear screen', send: 'Send', erase: 'Remove', stage: 'Stage display', songs: 'Add a song', code: 'NERA access code', lost: 'Computer out of reach…', nothing: 'Nothing on screen' };
+lNow.textContent = t.now; lNext.textContent = t.next; lMessage.textContent = t.message; lList.textContent = t.list; lTimer.textContent = t.timer; tReset.textContent = t.reset;
 clear.textContent = t.clear; send.textContent = t.send; erase.textContent = t.erase; stageLink.textContent = t.stage; songsLink.textContent = t.songs;
 const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) { localStorage.setItem('neraCode', urlCode); }
@@ -64,7 +78,28 @@ async function call(path, body) {
     return await answer.json();
   } catch (e) { info.textContent = t.lost; info.style.display = 'block'; return null; }
 }
+const durations = [10, 20, 30, 45, 60];
+durations.forEach(minutes => {
+  const chip = document.createElement('button');
+  chip.className = 'chip'; chip.dataset.minutes = String(minutes);
+  chip.textContent = minutes + ' ' + t.min;
+  chip.onclick = () => call('timer', { do: 'set', minutes });
+  tChips.appendChild(chip);
+});
+function showTimer(s) {
+  const text = s.timer || '--:--';
+  chrono.textContent = text;
+  const left = text.startsWith('-') ? -1 : parseInt(text, 10);
+  chrono.className = left < 0 ? 'over' : (left < 5 ? 'low' : '');
+  const info = s.timerInfo || {};
+  tToggle.textContent = info.running ? t.pause : t.start;
+  Array.from(tChips.children).forEach(chip => {
+    chip.classList.toggle('on', Number(chip.dataset.minutes) === info.minutes);
+    chip.disabled = !!info.running;
+  });
+}
 function show(s) {
+  showTimer(s);
   text.textContent = (s.text || '').split('==').join('') || t.nothing;
   ref.textContent = s.reference || '';
   nextText.textContent = (s.next || '–').replace(/\n/g, ' ');
@@ -86,6 +121,11 @@ prev.onclick = () => call('previous', {});
 next.onclick = () => call('next', {});
 clear.onclick = () => call('clear', {});
 send.onclick = () => call('message', { text: message.value });
+tToggle.onclick = () => call('timer', { do: 'toggle' });
+tReset.onclick = () => call('timer', { do: 'reset' });
+tAdd5.onclick = () => call('timer', { do: 'add', minutes: 5 });
+tAdd10.onclick = () => call('timer', { do: 'add', minutes: 10 });
+tAdd15.onclick = () => call('timer', { do: 'add', minutes: 15 });
 erase.onclick = () => { message.value = ''; call('message', { text: '' }); };
 refresh();
 </script>

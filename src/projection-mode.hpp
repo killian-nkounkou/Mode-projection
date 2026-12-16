@@ -3,6 +3,7 @@
 #include <obs-frontend-api.h>
 
 #include <QElapsedTimer>
+#include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -23,6 +24,10 @@ class ProjectionMode : public QObject {
 public:
 	explicit ProjectionMode(QMainWindow *window);
 	~ProjectionMode() override;
+
+	/* The timer, driven from the phone as well as from the dock. */
+	void remoteTimer(const QString &action, int minutes);
+	QJsonObject timerInfo() const;
 
 signals:
 	void modeChanged(bool projection);

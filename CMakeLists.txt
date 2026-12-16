@@ -48,6 +48,8 @@ target_sources(
     src/qr-code.cpp
     src/nera-extras.cpp
     src/nera-extras.hpp
+    src/nera-services.cpp
+    src/nera-services.hpp
     src/nera-songs.cpp
     src/nera-songs.hpp
     src/lt-canvas.cpp

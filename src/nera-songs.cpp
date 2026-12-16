@@ -314,6 +314,11 @@ void SongsTab::showPages()
 	}
 }
 
+QString SongsTab::currentTitle() const
+{
+	return songList->currentItem() ? songList->currentItem()->text() : QString();
+}
+
 bool SongsTab::open(const QString &id)
 {
 	filter->clear();

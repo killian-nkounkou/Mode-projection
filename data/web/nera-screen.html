@@ -12,10 +12,6 @@
     text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); opacity: 0;
   }
   #page.visible { opacity: 1; }
-  #page.fade { animation: fade 0.35s ease-out; }
-  #page.rise { animation: rise 0.4s ease-out; }
-  @keyframes fade { from { opacity: 0; } }
-  @keyframes rise { from { opacity: 0; transform: translateY(3vh); } }
   #text { line-height: 1.3; white-space: pre-line; overflow-wrap: break-word; }
   mark { background: var(--mark, #f1dc8c); color: var(--mark-text, #1f1f1f); padding: 0 0.12em; border-radius: 0.12em; text-shadow: none; }
   #reference:empty { display: none; }
@@ -56,33 +52,96 @@ function fit() {
   }
 }
 
+let anim = null;       /* the transition that is running */
+let token = 0;         /* only the latest request may finish */
+const SPEEDS = { fast: 250, normal: 450, slow: 800 };
+
+/* The hidden look of the transition: it comes from the side where the text sits. */
+function hiddenLook() {
+  const kind = style.animation === 'rise' ? 'slide' : style.animation;
+  if (kind === 'zoom') return { opacity: 0, transform: 'scale(0.94)' };
+  if (kind === 'slide') {
+    const edge = live && style.valign !== 'middle' ? style.valign : (live ? style.align : 'projection');
+    const move = {
+      top: 'translateY(-6vh)', bottom: 'translateY(6vh)', left: 'translateX(-6vw)',
+      right: 'translateX(6vw)', center: 'translateY(3vh)', projection: 'translateY(3vh)',
+    }[edge] || 'translateY(3vh)';
+    return { opacity: 0, transform: move };
+  }
+  if (kind === 'wipe') {
+    const clip = live
+      ? { left: 'inset(0px 100% 0px 0px)', right: 'inset(0px 0px 0px 100%)' }[style.align] || 'inset(0px 50% 0px 50%)'
+      : 'inset(50% 0px 50% 0px)';
+    return { clipPath: clip };
+  }
+  return { opacity: 0 };
+}
+
+/* Plays the transition in or out, then calls done. */
+function play(out, done) {
+  if (anim) { anim.cancel(); anim = null; }
+  if (style.animation === 'none' || typeof page.animate !== 'function') { done(); return; }
+  const hidden = hiddenLook();
+  const shownLook = {};
+  Object.keys(hidden).forEach(key => {
+    shownLook[key] = key === 'opacity' ? '1' : key === 'transform' ? 'none' : 'inset(0px 0px 0px 0px)';
+  });
+  const frames = out ? [shownLook, hidden] : [hidden, shownLook];
+  const duration = (SPEEDS[style.animSpeed] || SPEEDS.normal) * (out ? 0.6 : 1);
+  const run = page.animate(frames, { duration, easing: out ? 'ease-in' : 'ease-out', fill: out ? 'forwards' : 'none' });
+  anim = run;
+  run.onfinish = () => {
+    if (anim === run) anim = null;
+    run.cancel();
+    done();
+  };
+}
+
 function show(detail) {
   const key = JSON.stringify(detail);
   if (key === shown) return;
   shown = key;
-  referenceEl.textContent = detail.reference;
-  /* "==word==" is a highlight. */
-  textEl.textContent = '';
-  String(detail.text).split('==').forEach((part, index) => {
-    if (!part) return;
-    if (index % 2) {
-      const mark = document.createElement('mark');
-      mark.textContent = part;
-      textEl.appendChild(mark);
-    } else {
-      textEl.appendChild(document.createTextNode(part));
-    }
-  });
-  fit();
-  /* Restart the animation for each new text. */
-  page.classList.remove('fade', 'rise');
-  void page.offsetWidth;
-  page.classList.add('visible');
-  if (style.animation !== 'none') page.classList.add(style.animation);
+  const mine = ++token;
+  const apply = () => {
+    referenceEl.textContent = detail.reference;
+    /* "==word==" is a highlight. */
+    textEl.textContent = '';
+    String(detail.text).split('==').forEach((part, index) => {
+      if (!part) return;
+      if (index % 2) {
+        const mark = document.createElement('mark');
+        mark.textContent = part;
+        textEl.appendChild(mark);
+      } else {
+        textEl.appendChild(document.createTextNode(part));
+      }
+    });
+    fit();
+  };
+  if (page.classList.contains('visible') && style.animation !== 'none') {
+    /* New text over old text: the old one leaves, the new one comes in. */
+    play(true, () => {
+      if (mine !== token) return;
+      apply();
+      play(false, () => {});
+    });
+  } else {
+    apply();
+    page.classList.add('visible');
+    play(false, () => {});
+  }
 }
 function hideScreen() {
   shown = '';
-  page.classList.remove('visible');
+  const mine = ++token;
+  if (!page.classList.contains('visible') || style.animation === 'none') {
+    if (anim) { anim.cancel(); anim = null; }
+    page.classList.remove('visible');
+    return;
+  }
+  play(true, () => {
+    if (mine === token) page.classList.remove('visible');
+  });
 }
 window.addEventListener('nera-show', event => {
   const key = JSON.stringify(event.detail);

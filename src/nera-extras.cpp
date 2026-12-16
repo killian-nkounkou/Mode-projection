@@ -1,5 +1,6 @@
 #include "nera-extras.hpp"
 #include "nera-common.hpp"
+#include "nera-services.hpp"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -16,6 +17,7 @@
 #include <QFormLayout>
 #include <QJsonArray>
 #include <QLabel>
+#include <QDate>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -24,7 +26,17 @@
 
 SetList::SetList(QWidget *parent) : QWidget(parent)
 {
+	book = new ServiceBook();
 	auto *layout = new QVBoxLayout(this);
+	serviceLabel = new QLabel();
+	serviceLabel->setWordWrap(true);
+	auto *serviceRow = new QHBoxLayout();
+	auto *newService = new QPushButton(neraText("Nera.ServiceNew"));
+	auto *history = new QPushButton(neraText("Nera.ServiceHistory"));
+	serviceRow->addWidget(newService);
+	serviceRow->addWidget(history);
+	layout->addWidget(serviceLabel);
+	layout->addLayout(serviceRow);
 	list = new QListWidget();
 	list->setDragDropMode(QAbstractItemView::InternalMove);
 	layout->addWidget(list, 1);
@@ -52,6 +64,57 @@ SetList::SetList(QWidget *parent) : QWidget(parent)
 		list->clear();
 		save();
 	});
+	connect(newService, &QPushButton::clicked, this, [this]() {
+		QDate date = QDate::currentDate();
+		QString name;
+		if (!ServiceBook::askDate(this, neraText("Nera.ServiceNew"), date, name)) {
+			return;
+		}
+		book->setPlan(plan());
+		book->start(date, name, QJsonArray());
+		loadPlan(QJsonArray());
+	});
+	connect(history, &QPushButton::clicked, this, [this]() {
+		QJsonArray taken;
+		QDate date;
+		QString name;
+		if (book->browse(this, taken, date, name)) {
+			book->start(date, name, taken);
+			loadPlan(taken);
+		}
+		showService();
+	});
+	showService();
+}
+
+QJsonArray SetList::plan() const
+{
+	QJsonArray entries;
+	for (int i = 0; i < list->count(); i++) {
+		entries.append(list->item(i)->data(Qt::UserRole).toJsonObject());
+	}
+	return entries;
+}
+
+void SetList::loadPlan(const QJsonArray &entries)
+{
+	list->clear();
+	for (const QJsonValue value : entries) {
+		append(value.toObject());
+	}
+	save();
+}
+
+void SetList::showService()
+{
+	const QString text = book->currentLabel();
+	serviceLabel->setText(text.isEmpty() ? neraText("Nera.ServiceNone") : neraText("Nera.ServiceCurrent") + QLatin1Char(' ') + text);
+}
+
+void SetList::logPlayed(const QString &title)
+{
+	book->logPlayed(title, plan());
+	showService();
 }
 
 void SetList::append(const QJsonObject &entry)
@@ -68,11 +131,12 @@ void SetList::add(const QJsonObject &entry)
 
 void SetList::save() const
 {
-	QJsonArray entries;
-	for (int i = 0; i < list->count(); i++) {
-		entries.append(list->item(i)->data(Qt::UserRole).toJsonObject());
+	neraWriteJson("setlist.json", QJsonDocument(plan()));
+	/* The plan of a service that is over is a record: it does not change any more. */
+	if (book->hasCurrent() &&
+	    QDate::fromString(book->current().value("date").toString(), Qt::ISODate) >= QDate::currentDate()) {
+		book->setPlan(plan());
 	}
-	neraWriteJson("setlist.json", QJsonDocument(entries));
 }
 
 namespace {
@@ -82,7 +146,7 @@ QJsonObject defaultStyle(bool live)
 	QJsonObject style = {{"font", "Helvetica"},      {"size", 100},           {"color", "#f4f2ee"},   {"bold", true},
 		{"italic", false},          {"upper", false},        {"align", "center"},    {"spacing", 130},
 		{"valign", "middle"},       {"margin", 6},           {"shadow", "soft"},     {"outline", 0},
-		{"animation", "fade"},      {"textBack", false},     {"textBackColor", "#000000"},
+		{"animation", "fade"},      {"animSpeed", "normal"},      {"textBack", false},     {"textBackColor", "#000000"},
 		{"textBackOpacity", 55},    {"textRadius", 12},      {"showRef", true},      {"refSize", 100},
 		{"refColor", "#d9d9d9"},    {"refBold", true},       {"refPos", "below"},    {"refBack", false},
 		{"refBackColor", "#e9e4d8"}, {"refBackOpacity", 92}, {"refRadius", 50},      {"backType", "color"},
@@ -115,31 +179,17 @@ QList<Theme> themes()
 	return {
 		{"Nera.ThemeClassic", {}},
 		{"Nera.ThemeNight",
-		 {{"backType", "gradient"}, {"backColor", "#10233c"}, {"backColor2", "#33567f"}, {"font", "Georgia"},
-		  {"bold", false}, {"refBack", true}, {"refBackColor", "#d9c28a"}, {"refColor", "#1a1a1a"},
-		  {"shadow", "soft"}}},
+		 {{"backType", "color"}, {"backColor", "#0e1a2b"}, {"color", "#f2efe6"}, {"font", "Georgia"},
+		  {"bold", false}, {"shadow", "none"}, {"refColor", "#b8a981"}}},
 		{"Nera.ThemeWarm",
-		 {{"backType", "gradient"}, {"backColor", "#3a2622"}, {"backColor2", "#6e4535"}, {"font", "Georgia"},
-		  {"color", "#fff6e8"}, {"bold", false}, {"refBack", true}, {"refBackColor", "#e6cf9d"},
-		  {"refColor", "#3a2622"}}},
+		 {{"backType", "color"}, {"backColor", "#f4efe3"}, {"color", "#2b2118"}, {"font", "Georgia"},
+		  {"bold", false}, {"shadow", "none"}, {"refColor", "#8a6d3b"}}},
 		{"Nera.ThemeLight",
-		 {{"backType", "color"}, {"backColor", "#f7f4ee"}, {"color", "#222222"}, {"shadow", "none"},
-		  {"refBack", true}, {"refBackColor", "#2f4f7f"}, {"refColor", "#ffffff"}}},
-		{"Nera.ThemeForest",
-		 {{"backType", "gradient"}, {"backColor", "#14281f"}, {"backColor2", "#325c46"}, {"font", "Georgia"},
-		  {"bold", false}, {"refBack", true}, {"refBackColor", "#e8d9a8"}, {"refColor", "#143323"}}},
-		{"Nera.ThemeRed",
-		 {{"backType", "gradient"}, {"backColor", "#2b1418"}, {"backColor2", "#6e2a36"}, {"refBack", true},
-		  {"refBackColor", "#ffffff"}, {"refColor", "#6e2a36"}}},
-		{"Nera.ThemeSun",
-		 {{"backType", "gradient"}, {"backColor", "#f1dfb8"}, {"backColor2", "#e6bca8"}, {"color", "#3a2310"},
-		  {"shadow", "none"}, {"refBack", true}, {"refBackColor", "#3a2310"}, {"refColor", "#ffffff"}}},
-		{"Nera.ThemeSea",
-		 {{"backType", "gradient"}, {"backColor", "#12363f"}, {"backColor2", "#2e6f7c"}, {"refBack", true},
-		  {"refBackColor", "#ffffff"}, {"refColor", "#12363f"}, {"refPos", "above"}}},
+		 {{"backType", "color"}, {"backColor", "#ffffff"}, {"color", "#1b1b1b"}, {"bold", false},
+		  {"shadow", "none"}, {"refColor", "#777777"}}},
 		{"Nera.ThemeMinimal",
-		 {{"backType", "color"}, {"backColor", "#ffffff"}, {"color", "#111111"}, {"shadow", "none"},
-		  {"bold", false}, {"refColor", "#777777"}}},
+		 {{"backType", "color"}, {"backColor", "#20242b"}, {"color", "#e9e9e6"}, {"bold", false},
+		  {"shadow", "none"}, {"refColor", "#9aa3b2"}}},
 		{"Nera.ThemeVideo",
 		 {{"backType", "none"}, {"textBack", true}, {"textBackColor", "#000000"}, {"textBackOpacity", 60},
 		  {"shadow", "strong"}, {"refBack", true}, {"refBackColor", "#000000"}, {"refBackOpacity", 60},
@@ -448,7 +498,13 @@ StylePanel::StylePanel(QWidget *parent) : QWidget(parent)
 	}
 	spin("Nera.Dim", "backDim", 0, 90, " %");
 	choice("Nera.Animation", "animation",
-	       {{"Nera.AnimNone", "none"}, {"Nera.AnimFade", "fade"}, {"Nera.AnimRise", "rise"}});
+	       {{"Nera.AnimNone", "none"},
+		{"Nera.AnimFade", "fade"},
+		{"Nera.AnimSlide", "slide"},
+		{"Nera.AnimZoom", "zoom"},
+		{"Nera.AnimWipe", "wipe"}});
+	choice("Nera.AnimSpeed", "animSpeed",
+	       {{"Nera.SpeedFast", "fast"}, {"Nera.SpeedNormal", "normal"}, {"Nera.SpeedSlow", "slow"}});
 	column->addStretch();
 
 	load();

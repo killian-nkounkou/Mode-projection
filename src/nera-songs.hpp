@@ -24,6 +24,7 @@ public:
 	/* Selects a song of the library; false if it has been removed. */
 	bool open(const QString &id);
 	QListWidget *pages() const { return pageList; }
+	QString currentTitle() const;
 
 	/* From a phone or another computer: titles of the library, and a new song that does not disturb what is on screen. */
 	QJsonArray titles() const;

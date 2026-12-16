@@ -359,6 +359,29 @@ void ProjectionMode::toggleTimer()
 	tick();
 }
 
+void ProjectionMode::remoteTimer(const QString &action, int minutes)
+{
+	if (!durationBox) {
+		return;
+	}
+	if (action == QLatin1String("toggle")) {
+		toggleTimer();
+	} else if (action == QLatin1String("reset")) {
+		resetTimer();
+	} else if (action == QLatin1String("add")) {
+		addMinutes(qBound(1, minutes, 120));
+	} else if (action == QLatin1String("set") && !running.isValid()) {
+		durationBox->setValue(qBound(1, minutes, 600));
+		tick();
+	}
+}
+
+QJsonObject ProjectionMode::timerInfo() const
+{
+	return {{"running", running.isValid()},
+		{"minutes", durationBox ? durationBox->value() : 0}};
+}
+
 void ProjectionMode::resetTimer()
 {
 	elapsedBefore = 0;
