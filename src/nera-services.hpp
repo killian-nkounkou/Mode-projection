@@ -15,6 +15,9 @@ public:
 	/* A short label such as "Sun 14 Dec 2026 - Morning service". */
 	static QString label(const QJsonObject &service);
 
+	/* The last day a song or a reading was shown, or an invalid date. */
+	static QDate lastPlayed(const QString &title);
+
 	QJsonObject current() const;
 	bool hasCurrent() const { return !currentId.isEmpty(); }
 	QString currentLabel() const;

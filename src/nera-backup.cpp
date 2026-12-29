@@ -2,6 +2,9 @@
 #include "nera-common.hpp"
 
 #include <QDate>
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,7 +22,44 @@ const QStringList &savedFiles()
 	return files;
 }
 
+QJsonObject bundle()
+{
+	QJsonObject files;
+	for (const QString &name : savedFiles()) {
+		QFile file(neraConfigPath(name.toUtf8().constData()));
+		if (file.open(QIODevice::ReadOnly)) {
+			files[name] = QString::fromUtf8(file.readAll());
+		}
+	}
+	return QJsonObject{{"nera", 1}, {"files", files}};
+}
+
 } // namespace
+
+void neraAutoBackup()
+{
+	const QString folder = neraConfigPath("backups");
+	if (!QDir().mkpath(folder)) {
+		return;
+	}
+	const QString target = folder + QStringLiteral("/NERA-") + QDate::currentDate().toString(Qt::ISODate) + ".nera";
+	if (QFile::exists(target)) {
+		return;
+	}
+	const QJsonObject data = bundle();
+	if (data.value("files").toObject().isEmpty()) {
+		return; /* nothing to protect yet */
+	}
+	QSaveFile out(target);
+	if (out.open(QIODevice::WriteOnly)) {
+		out.write(QJsonDocument(data).toJson());
+		out.commit();
+	}
+	const QStringList old = QDir(folder).entryList({"NERA-*.nera"}, QDir::Files, QDir::Name);
+	for (int i = 0; i < old.size() - 10; ++i) {
+		QFile::remove(folder + QLatin1Char('/') + old.at(i));
+	}
+}
 
 void neraExportSettings(QWidget *parent)
 {
@@ -29,19 +69,12 @@ void neraExportSettings(QWidget *parent)
 	if (target.isEmpty()) {
 		return;
 	}
-	QJsonObject files;
-	for (const QString &name : savedFiles()) {
-		QFile file(neraConfigPath(name.toUtf8().constData()));
-		if (file.open(QIODevice::ReadOnly)) {
-			files[name] = QString::fromUtf8(file.readAll());
-		}
-	}
 	QSaveFile out(target);
 	if (!out.open(QIODevice::WriteOnly)) {
 		QMessageBox::warning(parent, neraText("Nera.ExportTitle"), neraText("Nera.BackupFailed"));
 		return;
 	}
-	out.write(QJsonDocument(QJsonObject{{"nera", 1}, {"files", files}}).toJson());
+	out.write(QJsonDocument(bundle()).toJson());
 	if (!out.commit()) {
 		QMessageBox::warning(parent, neraText("Nera.ExportTitle"), neraText("Nera.BackupFailed"));
 		return;

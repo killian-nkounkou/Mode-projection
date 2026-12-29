@@ -53,6 +53,25 @@ QString ServiceBook::label(const QJsonObject &service)
 	return text;
 }
 
+QDate ServiceBook::lastPlayed(const QString &title)
+{
+	QDate last;
+	for (const QJsonValue value : neraReadJson("services.json").object().value("services").toArray()) {
+		const QJsonObject service = value.toObject();
+		const QDate date = QDate::fromString(service.value("date").toString(), Qt::ISODate);
+		if (last.isValid() && date <= last) {
+			continue;
+		}
+		for (const QJsonValue played : service.value("played").toArray()) {
+			if (played.toObject().value("title").toString() == title) {
+				last = date;
+				break;
+			}
+		}
+	}
+	return last;
+}
+
 QJsonObject ServiceBook::current() const
 {
 	const int i = indexOf(currentId);

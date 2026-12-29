@@ -142,6 +142,7 @@ bool obs_module_load(void)
 	projectionMode = new ProjectionMode(window);
 	obs_frontend_add_event_callback(lowerThirdsEvent, nullptr);
 
+	neraAutoBackup();
 	nera = new NeraDock();
 	obs_frontend_add_dock_by_id("nera", "NERA", nera);
 	/* Projection mode: full screen text. Live mode: lower third. */

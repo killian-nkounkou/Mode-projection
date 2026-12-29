@@ -1,4 +1,7 @@
 #include "nera-songs.hpp"
+#include "nera-services.hpp"
+#include <QDate>
+#include <QLocale>
 #include "nera-common.hpp"
 #include "bible.hpp"
 
@@ -173,6 +176,9 @@ SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 	splitter->addWidget(pageList);
 	splitter->setStretchFactor(1, 2);
 	layout->addWidget(splitter, 1);
+	lastSung = new QLabel();
+	lastSung->setStyleSheet(QStringLiteral("color: #9aa0ab;"));
+	layout->addWidget(lastSung);
 
 	auto *options = new QHBoxLayout();
 	options->addWidget(new QLabel(neraText("Nera.Lines")));
@@ -218,6 +224,7 @@ SongsTab::SongsTab(QWidget *parent) : QWidget(parent)
 	});
 	const auto project = [this](QListWidgetItem *item) {
 		emit projected(item->text());
+		showLastSung();
 	};
 	connect(pageList, &QListWidget::itemClicked, this, project);
 	connect(pageList, &QListWidget::itemActivated, this, project);
@@ -312,6 +319,25 @@ void SongsTab::showPages()
 		pageList->addItems(
 			paginate(songs.at(index).toObject().value("lyrics").toString(), linesBox->value()));
 	}
+	showLastSung();
+}
+
+/* When the song was last used, so that the same ones do not come back every week. */
+void SongsTab::showLastSung()
+{
+	const QString title = currentTitle();
+	if (title.isEmpty()) {
+		lastSung->clear();
+		return;
+	}
+	const QDate date = ServiceBook::lastPlayed(title);
+	if (!date.isValid()) {
+		lastSung->setText(neraText("Nera.NeverSung"));
+		return;
+	}
+	const qint64 days = date.daysTo(QDate::currentDate());
+	const QString ago = days <= 0 ? neraText("Nera.Today") : neraText("Nera.DaysAgo").arg(days);
+	lastSung->setText(neraText("Nera.LastSung").arg(QLocale().toString(date, QLocale::ShortFormat), ago));
 }
 
 QString SongsTab::currentTitle() const

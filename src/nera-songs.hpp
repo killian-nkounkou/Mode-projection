@@ -7,6 +7,7 @@
 #include <QWidget>
 
 class QLineEdit;
+class QLabel;
 class QListWidget;
 class QSpinBox;
 
@@ -58,4 +59,6 @@ private:
 	QListWidget *songList = nullptr;
 	QSpinBox *linesBox = nullptr;
 	QListWidget *pageList = nullptr;
+	QLabel *lastSung = nullptr;
+	void showLastSung();
 };
