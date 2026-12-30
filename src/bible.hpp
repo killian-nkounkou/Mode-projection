@@ -33,6 +33,8 @@ public:
 	QString reference(const Verse &verse) const;
 	/* Index of the verse for "Jn 3 16", "1 co 13", "Jean 3:16", or -1. */
 	int findReference(const QString &query) const;
+	/* Index of a verse from the number of its book (1-66); the first verse of the chapter when verse is 0; -1 if none. */
+	int findVerse(int bookNumber, int chapter, int verse) const;
 	/* Verses containing the phrase; failing that, all of its words. */
 	QList<int> search(const QString &query, int limit) const;
 

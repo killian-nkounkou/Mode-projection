@@ -24,6 +24,9 @@ class QListWidget;
 class QListWidgetItem;
 class QSpinBox;
 
+class VoiceEngine;
+class QTimer;
+
 /* The NERA panel: Bible import, search and projection. What is projected goes
  * to the NERA browser sources, which the panel can add to the current scene. */
 class NeraDock : public QWidget {
@@ -98,6 +101,18 @@ private:
 	QTimer typing;
 
 	QComboBox *bibleBox = nullptr;
+	/* Bible references said aloud are suggested here; the operator decides. */
+	void toggleListening(bool on);
+	void showSuggestion(int book, int chapter, int verse, const QString &heard);
+	void acceptSuggestion();
+	VoiceEngine *voice = nullptr;
+	QPushButton *listenButton = nullptr;
+	QLabel *voiceStatus = nullptr;
+	QWidget *suggestionBar = nullptr;
+	QLabel *suggestionLabel = nullptr;
+	QTimer *suggestionTimer = nullptr;
+	int suggestedVerse = -1;
+	bool suggestedWhole = false; /* a chapter, no verse: only opened */
 	QLineEdit *queryEdit = nullptr;
 	QComboBox *bookBox = nullptr;
 	QSpinBox *chapterBox = nullptr;

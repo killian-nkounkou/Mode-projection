@@ -5,6 +5,7 @@
 #include "nera-common.hpp"
 #include "nera-extras.hpp"
 #include "nera-songs.hpp"
+#include "nera-voice.hpp"
 #include "stage-scene.hpp"
 
 #include <obs-module.h>
@@ -185,6 +186,49 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	position->addWidget(bookBox, 1);
 	position->addWidget(chapterBox);
 	layout->addLayout(position);
+
+	/* Bible references said aloud: suggested, never shown by themselves. */
+	voice = new VoiceEngine(this);
+	auto *listen = new QHBoxLayout();
+	listenButton = new QPushButton(tr_("Nera.VoiceListen"));
+	listenButton->setCheckable(true);
+	auto *voiceSettings = new QPushButton(tr_("Nera.VoiceSettings"));
+	voiceStatus = new QLabel();
+	voiceStatus->setStyleSheet(QStringLiteral("color: #9aa0ab;"));
+	voiceStatus->setWordWrap(true);
+	listen->addWidget(listenButton);
+	listen->addWidget(voiceSettings);
+	listen->addWidget(voiceStatus, 1);
+	layout->addLayout(listen);
+	suggestionBar = new QWidget();
+	suggestionBar->setStyleSheet(QStringLiteral("QWidget#bar { border: 1px solid #5a8dee; border-radius: 8px; }"));
+	suggestionBar->setObjectName(QStringLiteral("bar"));
+	auto *suggestionRow = new QHBoxLayout(suggestionBar);
+	suggestionLabel = new QLabel();
+	suggestionLabel->setWordWrap(true);
+	auto *accept = new QPushButton(tr_("Nera.VoiceShow"));
+	auto *ignore = new QPushButton(tr_("Nera.VoiceIgnore"));
+	suggestionRow->addWidget(suggestionLabel, 1);
+	suggestionRow->addWidget(accept);
+	suggestionRow->addWidget(ignore);
+	suggestionBar->hide();
+	layout->addWidget(suggestionBar);
+	suggestionTimer = new QTimer(this);
+	suggestionTimer->setSingleShot(true);
+	suggestionTimer->setInterval(60000);
+	connect(suggestionTimer, &QTimer::timeout, suggestionBar, &QWidget::hide);
+	connect(accept, &QPushButton::clicked, this, &NeraDock::acceptSuggestion);
+	connect(ignore, &QPushButton::clicked, this, [this]() {
+		suggestionBar->hide();
+		suggestionTimer->stop();
+	});
+	connect(listenButton, &QPushButton::toggled, this, &NeraDock::toggleListening);
+	connect(voiceSettings, &QPushButton::clicked, this, [this]() { neraShowVoiceSettings(this, voice); });
+	connect(voice, &VoiceEngine::suggestion, this, &NeraDock::showSuggestion);
+	connect(voice, &VoiceEngine::status, voiceStatus, &QLabel::setText);
+	connect(voice, &VoiceEngine::heard, this, [this](const QString &text) {
+		voiceStatus->setText(tr_("Nera.VoiceHeard") + QStringLiteral(" « ") + text.left(80) + QStringLiteral(" »"));
+	});
 
 	info = new QLabel();
 	info->setWordWrap(true);
@@ -432,6 +476,9 @@ void NeraDock::releaseNdi()
 
 void NeraDock::pause()
 {
+	if (voice) {
+		voice->stop();
+	}
 	releaseNdi();
 	resend.stop();
 }
@@ -575,6 +622,60 @@ void NeraDock::queryChanged()
 		showResults(bible.search(query, MAX_RESULTS));
 	} else if (searching) {
 		showChapter();
+	}
+}
+
+void NeraDock::toggleListening(bool on)
+{
+	if (!on) {
+		voice->stop();
+		voiceStatus->clear();
+		return;
+	}
+	QString error;
+	if (!voice->start(neraVoiceSource(), neraVoiceModel(), error)) {
+		{
+			const QSignalBlocker block(listenButton);
+			listenButton->setChecked(false);
+		}
+		voiceStatus->setText(error);
+		neraShowVoiceSettings(this, voice);
+	}
+}
+
+void NeraDock::showSuggestion(int book, int chapter, int verse, const QString &heard)
+{
+	const int index = bible.findVerse(book, chapter, verse);
+	if (index < 0) {
+		return; /* this Bible has no such verse */
+	}
+	suggestedVerse = index;
+	suggestedWhole = verse == 0 && !(bible.books().at(bible.verses().at(index).book).chapters == 1);
+	QString reference = bible.reference(bible.verses().at(index));
+	if (suggestedWhole) {
+		reference = reference.section(QLatin1Char(':'), 0, 0);
+	}
+	suggestionLabel->setText(QStringLiteral("<b>%1</b><br><span style=\"color:#9aa0ab\">%2 « %3 »</span>")
+					 .arg(reference.toHtmlEscaped(), tr_("Nera.VoiceHeard").toHtmlEscaped(),
+					      heard.left(90).toHtmlEscaped()));
+	suggestionBar->show();
+	suggestionTimer->start();
+}
+
+/* The operator agrees: the verse is shown in its chapter, and projected. */
+void NeraDock::acceptSuggestion()
+{
+	suggestionBar->hide();
+	suggestionTimer->stop();
+	if (suggestedVerse < 0 || suggestedVerse >= bible.verses().size()) {
+		return;
+	}
+	tabs->setCurrentIndex(0);
+	showContext(suggestedVerse);
+	if (!suggestedWhole) {
+		if (QListWidgetItem *item = list->currentItem()) {
+			project(item);
+		}
 	}
 }
 

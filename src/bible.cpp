@@ -263,6 +263,34 @@ int Bible::findReference(const QString &query) const
 	return -1;
 }
 
+int Bible::findVerse(int bookNumber, int chapter, int verse) const
+{
+	int index = -1;
+	for (int i = 0; i < allBooks.size(); ++i) {
+		if (allBooks.at(i).number == bookNumber) {
+			index = i;
+		}
+	}
+	if (index < 0 && allBooks.size() == 66) {
+		index = bookNumber - 1;
+	}
+	if (index < 0 || index >= allBooks.size()) {
+		return -1;
+	}
+	const Book &book = allBooks.at(index);
+	/* In a book of one chapter, "Jude 24" means verse 24. */
+	if (book.chapters == 1 && verse == 0 && chapter > 1) {
+		verse = chapter;
+		chapter = 1;
+	}
+	for (int i = book.first; i < book.first + book.count; i++) {
+		if (allVerses[i].chapter == chapter && (verse == 0 || allVerses[i].number == verse)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 QList<int> Bible::search(const QString &query, int limit) const
 {
 	QList<int> found;

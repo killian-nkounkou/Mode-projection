@@ -50,6 +50,10 @@ target_sources(
     src/nera-extras.hpp
     src/nera-services.cpp
     src/nera-services.hpp
+    src/nera-voice.cpp
+    src/nera-voice.hpp
+    src/nera-voice-parse.cpp
+    src/nera-voice-parse.hpp
     src/nera-songs.cpp
     src/nera-songs.hpp
     src/lt-canvas.cpp
@@ -58,5 +62,38 @@ target_sources(
     src/lt-editor.hpp
     src/plugin-main.cpp src/projection-mode.cpp src/projection-mode.hpp src/stage-scene.cpp src/stage-scene.hpp
 )
+
+# Voice recognition (whisper.cpp, built into the plugin). Turn it off with -DNERA_VOICE=OFF.
+option(NERA_VOICE "Suggest the Bible references said aloud (whisper.cpp)" ON)
+if(NERA_VOICE)
+  include(FetchContent)
+  set(_nera_werror ${CMAKE_COMPILE_WARNING_AS_ERROR})
+  set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+  set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+  set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+  if(APPLE)
+    set(GGML_METAL ON CACHE BOOL "" FORCE)
+    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+  endif()
+  FetchContent_Declare(
+    whisper
+    GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
+    GIT_TAG v1.9.6
+    GIT_SHALLOW ON
+  )
+  FetchContent_MakeAvailable(whisper)
+  set(CMAKE_COMPILE_WARNING_AS_ERROR ${_nera_werror})
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE whisper)
+  target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE NERA_VOICE=1)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Keep the symbols of ggml to ourselves: other plugins may carry their own copy.
+    target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -Wl,--exclude-libs,ALL)
+  endif()
+endif()
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

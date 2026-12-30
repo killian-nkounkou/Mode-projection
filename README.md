@@ -82,3 +82,13 @@ cmake --build --preset ubuntu-x86_64
 
 GPL-2.0 ou ultérieure. Ce projet n'est pas affilié à OBS Project.
 Il ne modifie ni ne contient aucun fichier de Bible Song Pro.
+
+## Écoute vocale (suggestion des versets)
+
+Dans l'onglet Bible, **Écouter** capte une entrée audio d'OBS (le micro du prédicateur) et propose les versets annoncés à voix haute, par exemple « Jean trois seize ». Le verset n'est jamais affiché tout seul : tu cliques sur **Afficher** ou **Ignorer**.
+
+1. Clique sur **Réglages voix**, choisis l'entrée audio et la précision.
+2. Télécharge le modèle (une seule fois, 570 Mo en version précise).
+3. Clique sur **Écouter**.
+
+La reconnaissance (Whisper) est gratuite et tourne sur l'ordinateur, sans envoi sur internet. Sur un ordinateur sans carte graphique, compte quelques secondes de délai.
