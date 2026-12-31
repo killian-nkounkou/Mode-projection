@@ -8,6 +8,7 @@
 
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
 #include <QFile>
@@ -17,6 +18,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QUrl>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -35,8 +37,7 @@ namespace {
 constexpr int kWhisperRate = 16000;
 constexpr size_t kRingSeconds = 20;
 constexpr int kWindowSeconds = 8;      /* what the recognition reads each time */
-constexpr int kEverySeconds = 3;       /* at most one reading every 3 s */
-constexpr float kQuiet = 0.006f;       /* below this level, nobody is talking */
+constexpr float kQuiet = 0.008f;       /* below this level, nobody is talking */
 
 QJsonObject options()
 {
@@ -153,6 +154,8 @@ void VoiceEngine::downloadModel(const QString &id)
 	}
 	QNetworkRequest request{QUrl(url)};
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+	request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NERA"));
+	request.setTransferTimeout(60000); /* no data for a minute: give up */
 	reply = network->get(request);
 	connect(reply, &QNetworkReply::readyRead, this, [this]() {
 		if (reply && partial) {
@@ -165,6 +168,8 @@ void VoiceEngine::downloadModel(const QString &id)
 		QNetworkReply *done = reply;
 		reply = nullptr;
 		bool ok = done->error() == QNetworkReply::NoError;
+		QString why = done->errorString();
+		const int httpStatus = done->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 		if (partial) {
 			partial->write(done->readAll());
 			partial->close();
@@ -173,6 +178,9 @@ void VoiceEngine::downloadModel(const QString &id)
 		if (ok && partial) {
 			QFile check(partial->fileName());
 			ok = check.size() > 50LL * 1024 * 1024 && check.open(QIODevice::ReadOnly) && check.read(4) == "lmgg";
+			if (!ok && why.isEmpty()) {
+				why = QStringLiteral("incomplete file");
+			}
 		}
 		if (ok && partial) {
 			QFile::remove(path);
@@ -183,7 +191,18 @@ void VoiceEngine::downloadModel(const QString &id)
 		delete partial;
 		partial = nullptr;
 		done->deleteLater();
-		emit downloadFinished(ok, ok ? neraText("Nera.VoiceDownloaded") : neraText("Nera.VoiceDownloadFailed"));
+		if (!ok) {
+			blog(LOG_WARNING, "[NERA] voice: download failed (HTTP %d): %s", httpStatus, why.toUtf8().constData());
+		}
+		QString message = neraText("Nera.VoiceDownloaded");
+		if (!ok) {
+			message = neraText("Nera.VoiceDownloadFailed") + QStringLiteral("\n(") + why;
+			if (httpStatus > 0) {
+				message += QStringLiteral(", HTTP ") + QString::number(httpStatus);
+			}
+			message += QLatin1Char(')');
+		}
+		emit downloadFinished(ok, message);
 	});
 }
 
@@ -305,42 +324,74 @@ void VoiceEngine::work(QString modelFile)
 		return;
 	}
 	const QByteArray hint = neraBookNamesHint().toUtf8();
-	const int threads = qBound(2, int(std::thread::hardware_concurrency()) - 1, 8);
+	const int threads = qBound(2, int(std::thread::hardware_concurrency()) - 1, 4);
 	emit status(neraText("Nera.VoiceListening"));
 
-	quint64 lastTotal = 0;
 	SpokenReference last;
 	qint64 lastAt = 0;
-	auto nextRun = std::chrono::steady_clock::now();
+	/* One reading per sentence: we wait for the speaker to stop (or for a long stretch of speech). */
+	const quint64 frame = kWhisperRate / 10; /* 100 ms */
+	const quint64 endOfSentence = quint64(kWhisperRate) * 7 / 10;
+	const quint64 longest = quint64(kWhisperRate) * 6;
+	quint64 scanned = 0;
+	quint64 voiceStart = 0;
+	quint64 voiceEnd = 0;
+	quint64 voiced = 0;
+	bool pending = false;
+	double noise = 0.004; /* level of the room, learned on the way */
 	while (!stopping) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(200));
-		if (std::chrono::steady_clock::now() < nextRun) {
-			continue;
-		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		std::vector<float> window;
 		quint64 now = 0;
 		{
 			std::lock_guard<std::mutex> guard(lock);
 			now = total;
-			const size_t wanted = size_t(kWindowSeconds) * kWhisperRate;
-			const size_t from = ring.size() > wanted ? ring.size() - wanted : 0;
-			window.assign(ring.begin() + static_cast<std::ptrdiff_t>(from), ring.end());
+			/* look at the new audio, 100 ms at a time */
+			while (scanned + frame <= now) {
+				const size_t back = size_t(now - scanned);
+				if (back > ring.size()) {
+					scanned = now - ring.size(); /* too late: the oldest was dropped */
+					continue;
+				}
+				const size_t from = ring.size() - back;
+				double energy = 0.0;
+				for (size_t k = 0; k < frame; ++k) {
+					energy += double(ring[from + k]) * double(ring[from + k]);
+				}
+				const double level = std::sqrt(energy / double(frame));
+				noise = level < noise ? level : noise * 0.998 + level * 0.002;
+				if (level > std::max(double(kQuiet), noise * 3.0)) {
+					if (!pending) {
+						pending = true;
+						voiceStart = scanned;
+						voiced = 0;
+					}
+					voiceEnd = scanned + frame;
+					voiced += frame;
+				}
+				scanned += frame;
+			}
+			if (pending && voiced >= frame * 4 &&
+			    (now - voiceEnd >= endOfSentence || now - voiceStart >= longest)) {
+				const quint64 wanted = std::min<quint64>(now - voiceStart + kWhisperRate / 2, quint64(kWindowSeconds) * kWhisperRate);
+				const size_t take = std::min<size_t>(ring.size(), size_t(wanted));
+				window.assign(ring.end() - static_cast<std::ptrdiff_t>(take), ring.end());
+			}
 		}
-		/* Wait for something new, and for somebody to talk. */
-		if (window.size() < size_t(2 * kWhisperRate) || now - lastTotal < quint64(2 * kWhisperRate)) {
+		if (pending && window.empty() && voiced < frame * 4 && now - voiceEnd >= endOfSentence) {
+			pending = false; /* a click, a cough */
+		}
+		if (window.empty()) {
 			continue;
 		}
-		const size_t tail = std::min(window.size(), size_t(kWhisperRate * 3 / 2));
-		double energy = 0.0;
-		for (size_t i = window.size() - tail; i < window.size(); ++i) {
-			energy += double(window[i]) * double(window[i]);
+		pending = false;
+		/* The recognition reads at least 3 s: the end is filled with silence. */
+		const size_t minimum = size_t(3) * kWhisperRate;
+		if (window.size() < minimum) {
+			window.resize(minimum, 0.0f);
 		}
-		if (std::sqrt(energy / double(tail)) < double(kQuiet)) {
-			lastTotal = now;
-			continue;
-		}
-		lastTotal = now;
 
+		emit status(neraText("Nera.VoiceAnalysing"));
 		whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
 		params.language = "fr";
 		params.n_threads = threads;
@@ -355,6 +406,9 @@ void VoiceEngine::work(QString modelFile)
 		params.suppress_blank = true;
 		params.temperature = 0.0f;
 		params.initial_prompt = hint.constData();
+		/* The recognition normally works on 30 s; a short sentence needs much less, and it goes faster. */
+		const int seconds = int(window.size() / kWhisperRate) + 1;
+		params.audio_ctx = std::min(1500, ((seconds * 50 + 100 + 1) / 2) * 2);
 		QString text;
 		if (whisper_full(context, params, window.data(), static_cast<int>(window.size())) == 0) {
 			for (int i = 0; i < whisper_full_n_segments(context); ++i) {
@@ -362,8 +416,11 @@ void VoiceEngine::work(QString modelFile)
 			}
 		}
 		text = text.trimmed();
-		nextRun = std::chrono::steady_clock::now() + std::chrono::seconds(kEverySeconds);
-		if (text.isEmpty() || stopping) {
+		if (stopping) {
+			break;
+		}
+		emit status(neraText("Nera.VoiceListening"));
+		if (text.isEmpty()) {
 			continue;
 		}
 		emit heard(text);
@@ -376,6 +433,8 @@ void VoiceEngine::work(QString modelFile)
 				emit suggestion(found.book, found.chapter, found.verse, text);
 			}
 		}
+		/* what was said while the recognition was working is read next */
+		scanned = std::min<quint64>(scanned, total);
 	}
 	whisper_free(context);
 #else
@@ -449,6 +508,13 @@ void neraShowVoiceSettings(QWidget *parent, VoiceEngine *engine)
 		}
 	});
 
+	auto *folder = new QPushButton(neraText("Nera.VoiceOpenFolder"));
+	QObject::connect(folder, &QPushButton::clicked, &dialog, [engine]() {
+		const QString dir = QFileInfo(engine->modelPath(QStringLiteral("turbo"))).absolutePath();
+		QDir().mkpath(dir);
+		QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+	});
+	layout->addWidget(folder);
 	auto *close = new QPushButton(neraText("Nera.Close"));
 	QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
 	layout->addWidget(close);
