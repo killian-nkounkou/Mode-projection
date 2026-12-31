@@ -83,6 +83,7 @@ if(NERA_VOICE)
     GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
     GIT_TAG v1.9.6
     GIT_SHALLOW ON
+    EXCLUDE_FROM_ALL # its own install rules must not end up in the plugin package
   )
   FetchContent_MakeAvailable(whisper)
   set(CMAKE_COMPILE_WARNING_AS_ERROR ${_nera_werror})
