@@ -88,6 +88,20 @@ if(NERA_VOICE)
   )
   FetchContent_MakeAvailable(whisper)
   set(CMAKE_COMPILE_WARNING_AS_ERROR ${_nera_werror})
+  # The warnings of the project (-Werror) must not apply to the code of whisper.cpp.
+  foreach(_nera_lib whisper ggml ggml-base ggml-cpu ggml-blas ggml-metal)
+    if(TARGET ${_nera_lib})
+      if(MSVC)
+        target_compile_options(${_nera_lib} PRIVATE /W0 /WX-)
+      else()
+        target_compile_options(${_nera_lib} PRIVATE -w -Wno-error)
+      endif()
+      set_target_properties(
+        ${_nera_lib}
+        PROPERTIES XCODE_ATTRIBUTE_GCC_TREAT_WARNINGS_AS_ERRORS NO XCODE_ATTRIBUTE_GCC_WARN_INHIBIT_ALL_WARNINGS YES
+      )
+    endif()
+  endforeach()
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE whisper)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE NERA_VOICE=1)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
