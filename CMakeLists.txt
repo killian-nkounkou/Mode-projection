@@ -76,10 +76,8 @@ if(NERA_VOICE)
   set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
   set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
   set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
-  if(APPLE)
-    set(GGML_METAL ON CACHE BOOL "" FORCE)
-    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
-  endif()
+  # The graphics card (Metal) is left out for now: Accelerate already speeds up the processor on Macs.
+  set(GGML_METAL OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(
     whisper
     GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
