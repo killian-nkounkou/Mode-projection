@@ -1,4 +1,3 @@
-
 name: Build Project
 on:
   workflow_call:
@@ -73,7 +72,7 @@ jobs:
 
   macos-build:
     name: Build for macOS 🍏
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 45
     needs: check-event
     defaults:
@@ -311,6 +310,23 @@ jobs:
             "/DOutputName=${{ steps.setup.outputs.pluginName }}-${{ steps.setup.outputs.pluginVersion }}-windows-x64-setup" `
             installer\NERA.iss
           if ( $LASTEXITCODE -ne 0 ) { exit $LASTEXITCODE }
+
+      - name: Test Installer ✅
+        run: |
+          # Test Installer ✅
+          $setup = Get-ChildItem -Path "${{ github.workspace }}\release" -Filter '*-setup.exe' | Select-Object -First 1
+          if ( -not $setup ) { throw 'Installateur introuvable' }
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LOG=install.log' -Wait -PassThru
+          if ( Test-Path install.log ) { Get-Content install.log | Select-Object -Last 40 }
+          if ( $p.ExitCode -ne 0 ) { throw "Installateur : code $($p.ExitCode)" }
+          $root = Join-Path $Env:ProgramData 'obs-studio\plugins\mode-projection'
+          Get-ChildItem -Path $root -Recurse | Select-Object -First 60 FullName
+          foreach ( $file in 'bin\64bit\mode-projection.dll', 'data\web\nera-screen.html', 'data\web\nera-stage.html', 'data\locale\fr-FR.ini' ) {
+            if ( -not (Test-Path (Join-Path $root $file)) ) { throw "Fichier manquant après installation : $file" }
+          }
+          Write-Host "Installation OK dans $root"
+          $unins = Get-ChildItem -Path $root -Filter 'unins*.exe' | Select-Object -First 1
+          if ( $unins ) { Start-Process -FilePath $unins.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait }
 
       - name: Upload Artifacts 📡
         uses: actions/upload-artifact@v4
