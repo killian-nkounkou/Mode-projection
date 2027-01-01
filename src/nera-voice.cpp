@@ -34,10 +34,10 @@
 
 namespace {
 
-constexpr int kWhisperRate = 16000;
-constexpr size_t kRingSeconds = 20;
-constexpr int kWindowSeconds = 8;      /* what the recognition reads each time */
-constexpr float kQuiet = 0.008f;       /* below this level, nobody is talking */
+[[maybe_unused]] constexpr int kWhisperRate = 16000;
+[[maybe_unused]] constexpr size_t kRingSeconds = 20;
+[[maybe_unused]] constexpr int kWindowSeconds = 8;      /* what the recognition reads each time */
+[[maybe_unused]] constexpr float kQuiet = 0.008f;       /* below this level, nobody is talking */
 
 QJsonObject options()
 {
