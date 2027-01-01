@@ -95,12 +95,6 @@ QByteArray name(const char *key)
 	return QByteArray(obs_module_text(key));
 }
 
-/* The stage page and the mirror use these places of a 1920x1080 picture. */
-constexpr float MIRROR_X = 1004.0f;
-constexpr float MIRROR_Y = 268.0f;
-constexpr float MIRROR_W = 868.0f;
-constexpr float MIRROR_H = 488.0f;
-
 obs_sceneitem_t *itemNamed(obs_scene_t *scene, const QByteArray &sourceName)
 {
 	return obs_scene_find_source(scene, sourceName.constData());
