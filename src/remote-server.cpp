@@ -182,6 +182,14 @@ void RemoteServer::serve(QTcpSocket *socket)
 		} else if (path == QLatin1String("/api/songs")) {
 			const QJsonArray titles = handler.songs ? handler.songs() : QJsonArray();
 			answer = reply(200, "OK", "application/json", QJsonDocument(titles).toJson(QJsonDocument::Compact));
+		} else if (handler.query && (path == QLatin1String("/api/search") || path == QLatin1String("/api/notes")) &&
+			   first.value(0) == "GET") {
+			QJsonObject arguments;
+			for (const auto &pair : query.queryItems(QUrl::FullyDecoded)) {
+				arguments.insert(pair.first, pair.second);
+			}
+			answer = reply(200, "OK", "application/json",
+				       QJsonDocument(handler.query(path.mid(5), arguments)).toJson(QJsonDocument::Compact));
 		} else if (path == QLatin1String("/api/state")) {
 			QJsonObject state = handler.state ? handler.state() : QJsonObject();
 			answer = reply(200, "OK", "application/json", QJsonDocument(state).toJson(QJsonDocument::Compact));

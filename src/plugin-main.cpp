@@ -59,6 +59,8 @@ static void lowerThirdsEvent(enum obs_frontend_event event, void *)
 		/* The page keeps its style by itself; resend it once it has had
 		 * time to load, in case its storage was emptied. */
 		QTimer::singleShot(5000, qApp, []() { LowerThirdsEditor::pushSavedStyle(); });
+		/* The stage display is made, or mended, by itself. */
+		QTimer::singleShot(1500, qApp, []() { StageScene::ensure(); });
 		if (nera) {
 			nera->resume();
 		}
@@ -170,6 +172,15 @@ bool obs_module_load(void)
 		return state;
 	};
 	handler.songs = []() { return nera ? nera->songTitles() : QJsonArray(); };
+	handler.query = [](const QString &what, const QJsonObject &arguments) {
+		if (!nera) {
+			return QJsonObject();
+		}
+		if (what == QLatin1String("search")) {
+			return nera->remoteSearch(arguments.value("q").toString().left(200));
+		}
+		return nera->remoteNotes();
+	};
 	handler.act = [](const QString &action, const QJsonObject &arguments) {
 		if (action == QLatin1String("message")) {
 			StageScene::setMessage(arguments.value("text").toString());
@@ -187,6 +198,10 @@ bool obs_module_load(void)
 			nera->step(-1);
 		} else if (nera && action == QLatin1String("clear")) {
 			nera->clearOutput();
+		} else if (nera && action == QLatin1String("openVerse")) {
+			nera->remoteOpenVerse(arguments.value("i").toInt(-1));
+		} else if (nera && action == QLatin1String("notes")) {
+			nera->remoteSaveNotes(arguments.value("id").toString().left(64), arguments.value("text").toString().left(20000));
 		} else if (nera && action == QLatin1String("select")) {
 			nera->select(arguments.value("row").toInt(-1));
 		}

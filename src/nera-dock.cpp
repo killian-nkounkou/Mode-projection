@@ -200,6 +200,12 @@ NeraDock::NeraDock(QWidget *parent) : QWidget(parent)
 	listen->addWidget(voiceSettings);
 	listen->addWidget(voiceStatus, 1);
 	layout->addLayout(listen);
+	/* Built without the speech recognition: nothing to show. */
+	if (!VoiceEngine::available()) {
+		listenButton->hide();
+		voiceSettings->hide();
+		voiceStatus->hide();
+	}
 	suggestionBar = new QWidget();
 	suggestionBar->setStyleSheet(QStringLiteral("QWidget#bar { border: 1px solid #5a8dee; border-radius: 8px; }"));
 	suggestionBar->setObjectName(QStringLiteral("bar"));
@@ -895,6 +901,56 @@ void NeraDock::select(int row)
 			emit target->itemActivated(item);
 		}
 	}
+}
+
+QJsonObject NeraDock::remoteSearch(const QString &query) const
+{
+	QJsonArray results;
+	if (!bible.isEmpty() && query.trimmed().size() >= 2) {
+		QList<int> found;
+		const int exact = bible.findReference(query);
+		if (exact >= 0) {
+			/* the verse asked, and the ones after it in the chapter */
+			const Bible::Verse &first = bible.verses().at(exact);
+			for (int i = exact; i < bible.verses().size() && found.size() < 8; ++i) {
+				const Bible::Verse &verse = bible.verses().at(i);
+				if (verse.book != first.book || verse.chapter != first.chapter) {
+					break;
+				}
+				found.append(i);
+			}
+		} else if (Bible::normalise(query).size() >= 3) {
+			found = bible.search(query, 30);
+		}
+		for (const int i : found) {
+			const Bible::Verse &verse = bible.verses().at(i);
+			results.append(QJsonObject{{"i", i}, {"ref", bible.reference(verse)}, {"text", verse.text.left(300)}});
+		}
+	}
+	return {{"results", results}};
+}
+
+/* The verse is shown in its chapter and projected, like a double click. */
+void NeraDock::remoteOpenVerse(int index)
+{
+	if (index < 0 || index >= bible.verses().size()) {
+		return;
+	}
+	tabs->setCurrentIndex(0);
+	showContext(index);
+	if (QListWidgetItem *item = list->currentItem()) {
+		project(item);
+	}
+}
+
+QJsonObject NeraDock::remoteNotes()
+{
+	return setList->notesState();
+}
+
+void NeraDock::remoteSaveNotes(const QString &id, const QString &text)
+{
+	setList->saveNotes(id, text);
 }
 
 QJsonArray NeraDock::songTitles() const

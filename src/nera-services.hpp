@@ -18,6 +18,14 @@ public:
 	/* The last day a song or a reading was shown, or an invalid date. */
 	static QDate lastPlayed(const QString &title);
 
+	/* Notes of a service (the sermon, things to remember...), kept with its date. */
+	QString notes(const QString &id) const;
+	void setNotes(const QString &id, const QString &text);
+	/* Every service, newest first: id, label, date, notes. The one of today is created when asked. */
+	QJsonArray summaries() const;
+	QString currentId_() const { return currentId; }
+	QString ensureToday(const QJsonArray &plan);
+
 	QJsonObject current() const;
 	bool hasCurrent() const { return !currentId.isEmpty(); }
 	QString currentLabel() const;

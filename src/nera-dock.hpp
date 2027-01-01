@@ -49,6 +49,11 @@ public:
 	void select(int row);
 	QJsonArray songTitles() const;
 	void addSongFromRemote(const QString &title, const QString &lyrics);
+	/* Search from the phone: a reference ("Jean 3:16") or words; then show one of the verses found. */
+	QJsonObject remoteSearch(const QString &query) const;
+	void remoteOpenVerse(int index);
+	QJsonObject remoteNotes();
+	void remoteSaveNotes(const QString &id, const QString &text);
 	void clearOutput();
 
 private:

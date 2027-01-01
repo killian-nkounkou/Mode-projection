@@ -1,6 +1,7 @@
 #include "nera-extras.hpp"
 #include "nera-common.hpp"
 #include "nera-services.hpp"
+#include "stage-scene.hpp"
 
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -64,6 +65,7 @@ SetList::SetList(QWidget *parent) : QWidget(parent)
 		list->clear();
 		save();
 	});
+	connect(list, &QListWidget::currentRowChanged, this, [this]() { pushStage(); });
 	connect(newService, &QPushButton::clicked, this, [this]() {
 		QDate date = QDate::currentDate();
 		QString name;
@@ -105,10 +107,40 @@ void SetList::loadPlan(const QJsonArray &entries)
 	save();
 }
 
+/* The stage display shows the service, its notes and the list. */
+void SetList::pushStage() const
+{
+	QJsonArray labels;
+	for (int i = 0; i < list->count(); i++) {
+		labels.append(list->item(i)->text().section(QLatin1Char('\n'), 0, 0).left(80));
+	}
+	StageScene::setPlan(labels, list->currentRow());
+}
+
 void SetList::showService()
 {
 	const QString text = book->currentLabel();
+	StageScene::setService(book->hasCurrent() ? text : QString());
+	StageScene::setNotes(book->notes(book->currentId_()));
+	pushStage();
 	serviceLabel->setText(text.isEmpty() ? neraText("Nera.ServiceNone") : neraText("Nera.ServiceCurrent") + QLatin1Char(' ') + text);
+}
+
+QJsonObject SetList::notesState()
+{
+	const QString today = book->ensureToday(plan());
+	showService();
+	return {{"current", today}, {"services", book->summaries()}};
+}
+
+void SetList::saveNotes(const QString &id, const QString &text)
+{
+	QString target = id;
+	if (target.isEmpty()) {
+		target = book->ensureToday(plan());
+	}
+	book->setNotes(target, text);
+	showService();
 }
 
 void SetList::logPlayed(const QString &title)
@@ -131,6 +163,7 @@ void SetList::add(const QJsonObject &entry)
 
 void SetList::save() const
 {
+	pushStage();
 	neraWriteJson("setlist.json", QJsonDocument(plan()));
 	/* The plan of a service that is over is a record: it does not change any more. */
 	if (book->hasCurrent() &&

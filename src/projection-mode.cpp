@@ -320,6 +320,7 @@ void ProjectionMode::openStageMenu(QPushButton *button)
 		});
 	}
 	menu.addSeparator();
+	connect(menu.addAction(tr_("Stage.Options")), &QAction::triggered, this, [this]() { StageScene::showOptions(window); });
 	connect(menu.addAction(tr_("Stage.Window")), &QAction::triggered, this, []() {
 		const QByteArray scene = StageScene::sceneName().toUtf8();
 		obs_frontend_open_projector("Scene", -1, "", scene.constData());
@@ -408,6 +409,7 @@ void ProjectionMode::tick()
 
 	StageScene::setClock(QTime::currentTime().toString(QStringLiteral("HH:mm")));
 	StageScene::setTimer(formatRemaining(remaining));
+	StageScene::setTimerTotal(static_cast<int>((durationBox->value() * 60000LL + addedMs) / 1000));
 }
 
 void ProjectionMode::loadSettings()

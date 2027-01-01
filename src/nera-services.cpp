@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTextEdit>
 #include <QTime>
@@ -70,6 +71,59 @@ QDate ServiceBook::lastPlayed(const QString &title)
 		}
 	}
 	return last;
+}
+
+QString ServiceBook::notes(const QString &id) const
+{
+	const int i = indexOf(id);
+	return i < 0 ? QString() : services.at(i).toObject().value("notes").toString();
+}
+
+void ServiceBook::setNotes(const QString &id, const QString &text)
+{
+	const int i = indexOf(id);
+	if (i < 0) {
+		return;
+	}
+	QJsonObject service = services.at(i).toObject();
+	service["notes"] = text.left(20000);
+	services[i] = service;
+	save();
+}
+
+QJsonArray ServiceBook::summaries() const
+{
+	QList<QJsonObject> all;
+	for (const QJsonValue value : services) {
+		all.append(value.toObject());
+	}
+	std::sort(all.begin(), all.end(), [](const QJsonObject &a, const QJsonObject &b) {
+		return a.value("date").toString() > b.value("date").toString();
+	});
+	QJsonArray out;
+	for (const QJsonObject &service : all) {
+		out.append(QJsonObject{{"id", service.value("id")},
+				       {"label", label(service)},
+				       {"date", service.value("date")},
+				       {"notes", service.value("notes")}});
+	}
+	return out;
+}
+
+/* The service of today: the running one if it is today's, otherwise a new one. */
+QString ServiceBook::ensureToday(const QJsonArray &plan)
+{
+	if (hasCurrent() && QDate::fromString(current().value("date").toString(), Qt::ISODate) == QDate::currentDate()) {
+		return currentId;
+	}
+	for (const QJsonValue value : services) {
+		const QJsonObject service = value.toObject();
+		if (QDate::fromString(service.value("date").toString(), Qt::ISODate) == QDate::currentDate()) {
+			return service.value("id").toString();
+		}
+	}
+	start(QDate::currentDate(), QString(), plan);
+	return currentId;
 }
 
 QJsonObject ServiceBook::current() const
@@ -174,6 +228,10 @@ bool ServiceBook::browse(QWidget *parent, QJsonArray &plan, QDate &date, QString
 	row->addWidget(list, 2);
 	row->addWidget(details, 3);
 	outer->addLayout(row, 1);
+	outer->addWidget(new QLabel(neraText("Nera.ServiceNotes")));
+	auto *notesEdit = new QPlainTextEdit();
+	notesEdit->setMaximumHeight(110);
+	outer->addWidget(notesEdit);
 
 	auto *buttons = new QHBoxLayout();
 	auto *reuse = new QPushButton(neraText("Nera.ServiceReuse"));
@@ -209,8 +267,11 @@ bool ServiceBook::browse(QWidget *parent, QJsonArray &plan, QDate &date, QString
 		const int i = item ? indexOf(item->data(Qt::UserRole).toString()) : -1;
 		return i < 0 ? QJsonObject() : services.at(i).toObject();
 	};
-	const auto show = [selected, details, reuse, remove]() {
+	const auto show = [this, selected, details, reuse, remove, notesEdit]() {
 		const QJsonObject service = selected();
+		const QSignalBlocker block(notesEdit);
+		notesEdit->setPlainText(notes(service.value("id").toString()));
+		notesEdit->setEnabled(!service.isEmpty());
 		reuse->setEnabled(!service.isEmpty());
 		remove->setEnabled(!service.isEmpty());
 		QString html;
@@ -231,6 +292,10 @@ bool ServiceBook::browse(QWidget *parent, QJsonArray &plan, QDate &date, QString
 	};
 	QObject::connect(list, &QListWidget::currentRowChanged, &dialog, [show]() { show(); });
 	show();
+
+	QObject::connect(notesEdit, &QPlainTextEdit::textChanged, &dialog, [this, selected, notesEdit]() {
+		setNotes(selected().value("id").toString(), notesEdit->toPlainText());
+	});
 
 	bool taken = false;
 	QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);

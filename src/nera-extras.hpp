@@ -21,6 +21,9 @@ public:
 
 	/* Something has been shown on screen: it goes into the book of services. */
 	void logPlayed(const QString &title);
+	/* For the phone: the notes of the services, and saving them. */
+	QJsonObject notesState();
+	void saveNotes(const QString &id, const QString &text);
 
 signals:
 	void chosen(const QJsonObject &entry);
@@ -31,6 +34,7 @@ private:
 	QJsonArray plan() const;
 	void loadPlan(const QJsonArray &plan);
 	void showService();
+	void pushStage() const;
 
 	QListWidget *list = nullptr;
 	QLabel *serviceLabel = nullptr;

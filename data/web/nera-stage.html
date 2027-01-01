@@ -6,18 +6,22 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
   #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
-  body.remote { background: #0b0c10; }
+  :root { --bg: #0b0c10; --card: #15181e; --line: #262a33; --fg: #f2f3f5; --muted: #7d8594; --soft: #c9d0de; --mark: #ffcf5c; --hit: #25407a; }
+  body.light { --bg: #eef0f4; --card: #ffffff; --line: #d5d9e1; --fg: #14161a; --muted: #5e6675; --soft: #3a4150; --mark: #b36b00; --hit: #cfe0ff; }
+  body.remote { background: var(--bg); }
   body.remote #program { display: none; }
   body.remote #message { top: 220px; height: 836px; }
-  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #f2f3f5; }
-  .card { position: absolute; background: #15181e; border: 1px solid #262a33; border-radius: 28px; padding: 28px 36px; overflow: hidden; }
-  .label { font-size: 22px; letter-spacing: 0.18em; text-transform: uppercase; color: #7d8594; font-weight: 600; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--fg); }
+  .card { position: absolute; background: var(--card); border: 1px solid var(--line); border-radius: 28px; padding: 28px 36px; overflow: hidden; }
+  .label { font-size: 22px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
   #main { left: 24px; top: 24px; width: 932px; height: 1032px; display: flex; flex-direction: column; }
-  #body { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+  #body { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 0; overflow: hidden; }
+  .card.short > .label { display: none; }
+  .card.short .big { bottom: 22px !important; }
   #text { font-size: 72px; line-height: 1.28; white-space: pre-wrap; }
-  #text mark { background: none; color: #ffcf5c; }
-  #ref { margin-top: 18px; font-size: 34px; color: #7d8594; }
-  #next { margin-top: 20px; padding-top: 18px; border-top: 1px solid #262a33; font-size: 64px; line-height: 1.2; color: #c9d0de; max-height: 300px; overflow: hidden; }
+  #text mark { background: none; color: var(--mark); }
+  #ref { margin-top: 18px; font-size: 34px; color: var(--muted); }
+  #next { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 64px; line-height: 1.2; color: var(--soft); max-height: 300px; overflow: hidden; }
   #next b { display: block; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; font-size: 24px; color: #8a93a4; margin-bottom: 8px; }
   #clock { left: 980px; top: 24px; width: 446px; height: 172px; }
   #timer { left: 1450px; top: 24px; width: 446px; height: 172px; }
@@ -27,34 +31,54 @@
   #timer.over { animation: alert 1s ease-in-out infinite; }
   @keyframes alert { 50% { border-color: #ff5a5a; background: #2a1517; } }
   /* The program shows through the hole inside this frame. */
-  #program { left: 980px; top: 220px; width: 916px; height: 560px; background: none; border: 24px solid #15181e; border-radius: 28px; outline: 1px solid #262a33; box-shadow: 0 0 0 1px #262a33; padding: 0; }
+  #program { left: 980px; top: 220px; width: 916px; height: 560px; background: none; border: 24px solid var(--card); border-radius: 28px; outline: 1px solid var(--line); box-shadow: 0 0 0 1px var(--line); padding: 0; }
   #program .label { position: absolute; left: 12px; top: -20px; display: none; }
   #message { left: 980px; top: 804px; width: 916px; height: 252px; display: flex; flex-direction: column; transition: border-color 0.2s, background 0.2s; }
   #message.active { border-color: #ffcf5c; background: #1e1b12; }
   #messageText { flex: 1; display: flex; align-items: center; font-size: 56px; line-height: 1.2; }
-  #messageText.empty { color: #4b5160; font-size: 34px; }
+  #messageText.empty { color: var(--muted); opacity: 0.7; font-size: 34px; }
+  #notes, #plan, #service { display: none; }
+  #notes { display: flex; flex-direction: column; }
+  #notesText { flex: 1; min-height: 0; margin-top: 8px; font-size: 52px; line-height: 1.3; white-space: pre-wrap; overflow: hidden; }
+  #notesText.empty { color: var(--muted); opacity: 0.7; font-size: 34px; }
+  #plan { display: flex; flex-direction: column; }
+  #planList { flex: 1; min-height: 0; margin-top: 8px; overflow: hidden; }
+  .step { padding: 8px 14px; border-radius: 14px; font-size: 38px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+  .step.now { background: var(--hit); color: var(--fg); font-weight: 600; }
+  #service { display: flex; align-items: center; gap: 24px; padding: 16px 36px; }
+  #serviceText { font-size: 44px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #logo { height: 64px; max-width: 160px; object-fit: contain; display: none; }
+  #bar { position: absolute; left: 36px; right: 36px; bottom: 14px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #5a8dee; transition: width 0.4s linear; }
+  #timer.warn #bar i { background: #ff9f3d; }
+  #timer.over #bar i { background: #ff5a5a; }
+  .big { bottom: 30px; }
+  body.noblink #timer.over { animation: none; }
 </style>
 </head>
 <body>
 <div id="stage">
   <div class="card" id="main"><div class="label" id="lMain"></div><div id="body"><div id="text"></div><div id="ref"></div></div><div id="next"></div></div>
   <div class="card" id="clock"><div class="label" id="lClock"></div><div class="big" id="clockText">--:--</div></div>
-  <div class="card" id="timer"><div class="label" id="lTimer"></div><div class="big" id="timerText">--:--</div></div>
+  <div class="card" id="timer"><div class="label" id="lTimer"></div><div class="big" id="timerText">--:--</div><div id="bar"><i></i></div></div>
   <div class="card" id="program"></div>
   <div class="card" id="message"><div class="label" id="lMessage"></div><div id="messageText" class="empty"></div></div>
+  <div class="card" id="notes"><div class="label" id="lNotes"></div><div id="notesText" class="empty"></div></div>
+  <div class="card" id="plan"><div class="label" id="lPlan"></div><div id="planList"></div></div>
+  <div class="card" id="service"><img id="logo" alt=""><div id="serviceText"></div></div>
 </div>
 <script>
 const urlCode = new URLSearchParams(location.search).get('code');
 if (urlCode) { localStorage.setItem('neraCode', urlCode); }
 const texts = {
-  fr: { next: 'Suivant', main: 'Chants / Versets', clock: 'Heure', timer: 'Chrono', message: 'Message', none: 'Aucun message', code: "Code d'accès NERA" },
-  en: { next: 'Next', main: 'Songs / Verses', clock: 'Time', timer: 'Timer', message: 'Message', none: 'No message', code: 'NERA access code' }
+  fr: { next: 'Suivant', main: 'Chants / Versets', clock: 'Heure', timer: 'Chrono', message: 'Message', notes: 'Notes du culte', plan: 'Déroulé', noNotes: 'Aucune note', none: 'Aucun message', code: "Code d'accès NERA" },
+  en: { next: 'Next', main: 'Songs / Verses', clock: 'Time', timer: 'Timer', message: 'Message', notes: 'Service notes', plan: 'Order of service', noNotes: 'No notes', none: 'No message', code: 'NERA access code' }
 };
 let words = texts.en;
 function setLanguage(code) {
   words = texts[code] || texts.en;
   lMain.textContent = words.main; lClock.textContent = words.clock;
-  lTimer.textContent = words.timer; lMessage.textContent = words.message;
+  lTimer.textContent = words.timer; lMessage.textContent = words.message; lNotes.textContent = words.notes; lPlan.textContent = words.plan;
   if (!message.classList.contains('active')) messageText.textContent = words.none;
 }
 /* OBS sends its own language with the first state; until then, the system's. */
@@ -65,11 +89,12 @@ function fit(el, box, max, min) {
   el.style.fontSize = size + 'px';
   while (size > min && box.scrollHeight > box.clientHeight) { size -= 4; el.style.fontSize = size + 'px'; }
 }
+let scale = 1;
 function fitMain() {
   const body = document.getElementById('body');
   const text = document.getElementById('text');
-  text.style.fontSize = '72px';
-  let size = 72;
+  let size = Math.round(72 * scale);
+  text.style.fontSize = size + 'px';
   const limit = () => text.scrollHeight + ref.offsetHeight + 18 > body.clientHeight;
   while (size > 28 && limit()) { size -= 2; text.style.fontSize = size + 'px'; }
 }
@@ -87,22 +112,68 @@ function showVerse(detail) {
     const label = document.createElement('b'); label.textContent = words.next;
     nextBox.appendChild(label); nextBox.appendChild(document.createTextNode(String(detail.next).replace(/\n/g, ' ')));
     /* The next verse stays big; it only shrinks when it is really long. */
-    let size = 64;
+    let size = Math.round(64 * scale);
     nextBox.style.fontSize = size + 'px';
-    while (size > 40 && nextBox.scrollHeight > nextBox.clientHeight) { size -= 4; nextBox.style.fontSize = size + 'px'; }
+    while (size > 26 && nextBox.scrollHeight > nextBox.clientHeight) { size -= 4; nextBox.style.fontSize = size + 'px'; }
   }
   fitMain();
 }
 function clearVerse() { text.textContent = ''; ref.textContent = ''; document.getElementById('next').textContent = ''; }
 window.addEventListener('nera-show', event => showVerse(event.detail || {}));
 window.addEventListener('nera-clear', clearVerse);
+/* The panels chosen in NERA take the room that is left; the others are hidden. */
+let layoutKey = '';
+function applyLayout(layout, showNext) {
+  const key = JSON.stringify([layout, showNext]);
+  if (key === layoutKey) return;
+  layoutKey = key;
+  ['main', 'clock', 'timer', 'program', 'message', 'notes', 'plan', 'service'].forEach(name => {
+    const box = document.getElementById(name), r = layout[name];
+    if (!r) return;
+    box.style.display = r.show ? '' : 'none';
+    box.classList.toggle('short', r.show && r.h < 170);
+    if (r.show) { box.style.left = r.x + 'px'; box.style.top = r.y + 'px'; box.style.width = r.w + 'px'; box.style.height = r.h + 'px'; }
+  });
+  document.getElementById('next').style.display = showNext === false ? 'none' : '';
+  const mr = layout.main; if (mr) document.getElementById('next').style.maxHeight = Math.min(300, Math.round(mr.h * 0.3)) + 'px';
+  fitMain();
+}
+function renderPlan(items, row) {
+  const list = document.getElementById('planList');
+  list.textContent = '';
+  const all = items || [];
+  /* the step on now, with a few before and after; the start of the list when nothing is chosen yet */
+  const from = row > 1 ? row - 1 : 0;
+  all.slice(from, from + 9).forEach((label, index) => {
+    const div = document.createElement('div');
+    div.className = 'step' + (from + index === row ? ' now' : '');
+    div.textContent = label;
+    list.appendChild(div);
+  });
+}
 function applyState(s) {
+  const layout = document.body.classList.contains('remote') ? (s.layoutRemote || s.layout) : s.layout;
+  if (layout) applyLayout(layout, s.showNext);
   if (s.lang) setLanguage(s.lang);
+  document.body.classList.toggle('light', s.theme === 'light');
+  document.body.classList.toggle('noblink', s.blink === false);
+  const newScale = s.size === 'small' ? 0.85 : (s.size === 'large' ? 1.2 : 1);
+  if (newScale !== scale) { scale = newScale; fitMain(); }
+  const noteBox = document.getElementById('notesText'), note = (s.notes || '').trim();
+  noteBox.textContent = note || words.noNotes;
+  noteBox.classList.toggle('empty', !note);
+  if (note) fit(noteBox, noteBox, Math.round(52 * scale), 22);
+  renderPlan(s.plan, s.planRow);
+  serviceText.textContent = s.service || '';
+  const logoBox = document.getElementById('logo');
+  if (s.logo) { if (logoBox.src !== s.logo) logoBox.src = s.logo; logoBox.style.display = 'block'; } else { logoBox.style.display = 'none'; }
   clockText.textContent = s.clock || '--:--';
   const t = s.timer || '';
   timerText.textContent = t || '--:--';
   const minutes = t.startsWith('-') ? -1 : parseInt(t, 10);
   timer.classList.toggle('over', t.startsWith('-'));
+  const seconds = t.startsWith('-') ? 0 : (parseInt(t, 10) * 60 + parseInt(t.split(':')[1] || '0', 10));
+  document.querySelector('#bar i').style.width = (s.timerTotal > 0 ? Math.max(0, Math.min(100, seconds * 100 / s.timerTotal)) : 0) + '%';
   timer.classList.toggle('warn', !t.startsWith('-') && t !== '' && minutes < 5);
   const m = (s.message || '').trim();
   messageText.textContent = m || words.none;

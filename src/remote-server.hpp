@@ -17,6 +17,8 @@ public:
 	struct Handler {
 		std::function<QJsonObject()> state;
 		std::function<QJsonArray()> songs;
+		/* Answers for the pages that ask something: "search" (q), "notes". */
+		std::function<QJsonObject(const QString &what, const QJsonObject &arguments)> query;
 		std::function<void(const QString &action, const QJsonObject &arguments)> act;
 	};
 

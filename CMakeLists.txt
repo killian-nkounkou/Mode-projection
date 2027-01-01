@@ -64,7 +64,7 @@ target_sources(
 )
 
 # Voice recognition (whisper.cpp, built into the plugin). Turn it off with -DNERA_VOICE=OFF.
-option(NERA_VOICE "Suggest the Bible references said aloud (whisper.cpp)" ON)
+option(NERA_VOICE "Suggest the Bible references said aloud (whisper.cpp), put aside for now" OFF)
 if(NERA_VOICE)
   include(FetchContent)
   set(_nera_werror ${CMAKE_COMPILE_WARNING_AS_ERROR})

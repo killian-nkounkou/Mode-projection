@@ -30,6 +30,12 @@
   .row.tight button { padding: 12px 2px; font-size: 14px; white-space: nowrap; }
   button.chip.on { background: #25407a; border-color: #3a5fb5; }
   button:disabled { opacity: 0.4; }
+  #results { max-height: 46vh; overflow-y: auto; border-radius: 14px; }
+  .hit { padding: 12px 14px; border-bottom: 1px solid #20242c; font-size: 15px; line-height: 1.35; }
+  .hit b { display: block; color: #8fb0ff; margin-bottom: 2px; }
+  textarea { font: inherit; color: inherit; background: #0f1116; border: 1px solid #2d323d; border-radius: 14px; padding: 14px; width: 100%; min-height: 200px; resize: vertical; margin-top: 10px; }
+  select { font: inherit; color: inherit; background: #0f1116; border: 1px solid #2d323d; border-radius: 14px; padding: 14px; width: 100%; }
+  #saved { color: #7d8594; font-size: 13px; margin-top: 6px; min-height: 16px; }
   #info { display: none; text-align: center; color: #ff8a8a; font-size: 14px; margin-bottom: 10px; }
 </style>
 </head>
@@ -43,6 +49,11 @@
   <div class="card"><div class="label" id="lNext"></div><div id="nextText">–</div></div>
   <button class="warn" id="clear" style="width:100%;margin-bottom:12px"></button>
   <div class="card">
+    <div class="label" id="lSearch"></div>
+    <input id="query" type="search" maxlength="120" autocomplete="off">
+    <div id="results"></div>
+  </div>
+  <div class="card">
     <div class="label" id="lMessage"></div>
     <input id="message" maxlength="140">
     <div class="row"><button id="send"></button><button id="erase"></button></div>
@@ -54,12 +65,18 @@
     <div class="row tight"><button id="tAdd5">+5</button><button id="tAdd10">+10</button><button id="tAdd15">+15</button></div>
     <div class="row tight" id="tChips"></div>
   </div>
+  <div class="card">
+    <div class="label" id="lNotes"></div>
+    <select id="serviceBox"></select>
+    <textarea id="notes" maxlength="20000"></textarea>
+    <div id="saved"></div>
+  </div>
   <div class="card"><div class="label" id="lList"></div><div id="items"></div></div>
   <div style="text-align:center;margin-top:8px"><a href="/stage" id="stageLink"></a> · <a href="/songs" id="songsLink"></a></div>
 <script>
 const fr = (navigator.language || 'en').toLowerCase().startsWith('fr');
-const t = fr ? { now: 'À l\'écran', next: 'Ensuite', message: 'Message pour la scène', list: 'Liste', timer: 'Chrono', start: 'Démarrer', pause: 'Pause', reset: 'Remise à zéro', min: 'min', clear: 'Effacer l\'écran', send: 'Envoyer', erase: 'Retirer', stage: 'Écran de scène', songs: 'Ajouter un chant', code: 'Code d\'accès NERA', lost: 'Ordinateur injoignable…', nothing: 'Rien à l\'écran' }
-               : { now: 'On screen', next: 'Next', message: 'Message for the stage', list: 'List', timer: 'Timer', start: 'Start', pause: 'Pause', reset: 'Reset', min: 'min', clear: 'Clear screen', send: 'Send', erase: 'Remove', stage: 'Stage display', songs: 'Add a song', code: 'NERA access code', lost: 'Computer out of reach…', nothing: 'Nothing on screen' };
+const t = fr ? { now: 'À l\'écran', next: 'Ensuite', message: 'Message pour la scène', list: 'Liste', timer: 'Chrono', start: 'Démarrer', pause: 'Pause', reset: 'Remise à zéro', min: 'min', clear: 'Effacer l\'écran', send: 'Envoyer', erase: 'Retirer', stage: 'Écran de scène', songs: 'Ajouter un chant', code: 'Code d\'accès NERA', lost: 'Ordinateur injoignable…', nothing: 'Rien à l\'écran', search: 'Chercher un verset', hint: 'Jean 3:16 ou un mot…', none: 'Aucun résultat', notes: 'Notes du culte', todayNew: 'Culte d\'aujourd\'hui', saved: 'Enregistré', saving: '…' }
+               : { now: 'On screen', next: 'Next', message: 'Message for the stage', list: 'List', timer: 'Timer', start: 'Start', pause: 'Pause', reset: 'Reset', min: 'min', clear: 'Clear screen', send: 'Send', erase: 'Remove', stage: 'Stage display', songs: 'Add a song', code: 'NERA access code', lost: 'Computer out of reach…', nothing: 'Nothing on screen', search: 'Find a verse', hint: 'John 3:16 or a word…', none: 'No result', notes: 'Service notes', todayNew: 'Today\'s service', saved: 'Saved', saving: '…' };
 lNow.textContent = t.now; lNext.textContent = t.next; lMessage.textContent = t.message; lList.textContent = t.list; lTimer.textContent = t.timer; tReset.textContent = t.reset;
 clear.textContent = t.clear; send.textContent = t.send; erase.textContent = t.erase; stageLink.textContent = t.stage; songsLink.textContent = t.songs;
 const urlCode = new URLSearchParams(location.search).get('code');
@@ -69,7 +86,7 @@ let rendered = '';
 
 async function call(path, body) {
   try {
-    const answer = await fetch('/api/' + path + '?code=' + encodeURIComponent(code), body === undefined ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(body) });
+    const answer = await fetch('/api/' + path + (path.includes('?') ? '&' : '?') + 'code=' + encodeURIComponent(code), body === undefined ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(body) });
     if (answer.status === 401) {
       code = prompt(t.code) || ''; localStorage.setItem('neraCode', code);
       return null;
@@ -127,6 +144,58 @@ tAdd5.onclick = () => call('timer', { do: 'add', minutes: 5 });
 tAdd10.onclick = () => call('timer', { do: 'add', minutes: 10 });
 tAdd15.onclick = () => call('timer', { do: 'add', minutes: 15 });
 erase.onclick = () => { message.value = ''; call('message', { text: '' }); };
+
+/* Search a verse: a reference or some words; a tap shows it on the screen. */
+lSearch.textContent = t.search; query.placeholder = t.hint; lNotes.textContent = t.notes;
+let searchTimer = null, searchToken = 0;
+query.oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(async () => {
+    const token = ++searchToken;
+    const text = query.value.trim();
+    if (text.length < 2) { results.textContent = ''; return; }
+    const r = await call('search?q=' + encodeURIComponent(text));
+    if (!r || token !== searchToken) return;
+    results.textContent = '';
+    if (!(r.results || []).length) { const none = document.createElement('div'); none.className = 'hit'; none.textContent = t.none; results.appendChild(none); return; }
+    r.results.forEach(hit => {
+      const div = document.createElement('div'); div.className = 'hit';
+      const b = document.createElement('b'); b.textContent = hit.ref;
+      div.appendChild(b); div.appendChild(document.createTextNode(hit.text));
+      div.onclick = () => { call('openVerse', { i: hit.i }); };
+      results.appendChild(div);
+    });
+  }, 350);
+};
+
+/* Notes of the services, each with its date. */
+let services = [], noteId = '', noteTimer = null, typing = false;
+function fillServices(keep) {
+  serviceBox.textContent = '';
+  services.forEach(sv => { const o = document.createElement('option'); o.value = sv.id; o.textContent = sv.label; serviceBox.appendChild(o); });
+  if (keep) serviceBox.value = keep;
+  noteId = serviceBox.value;
+  const sv = services.find(x => x.id === noteId);
+  notes.value = sv ? (sv.notes || '') : '';
+}
+async function loadNotes(keep) {
+  const r = await call('notes');
+  if (!r) return;
+  services = r.services || [];
+  fillServices(keep || r.current);
+}
+serviceBox.onchange = () => { noteId = serviceBox.value; const sv = services.find(x => x.id === noteId); notes.value = sv ? (sv.notes || '') : ''; saved.textContent = ''; };
+notes.oninput = () => {
+  saved.textContent = t.saving;
+  clearTimeout(noteTimer);
+  const id = noteId, text = notes.value;
+  noteTimer = setTimeout(async () => {
+    await call('notes', { id, text });
+    const sv = services.find(x => x.id === id); if (sv) sv.notes = text;
+    saved.textContent = t.saved;
+  }, 800);
+};
+loadNotes();
 refresh();
 </script>
 </body>

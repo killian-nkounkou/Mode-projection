@@ -83,12 +83,18 @@ cmake --build --preset ubuntu-x86_64
 GPL-2.0 ou ultérieure. Ce projet n'est pas affilié à OBS Project.
 Il ne modifie ni ne contient aucun fichier de Bible Song Pro.
 
-## Écoute vocale (suggestion des versets)
+## Écoute vocale (mise de côté, désactivée par défaut)
 
-Dans l'onglet Bible, **Écouter** capte une entrée audio d'OBS (le micro du prédicateur) et propose les versets annoncés à voix haute, par exemple « Jean trois seize ». Le verset n'est jamais affiché tout seul : tu cliques sur **Afficher** ou **Ignorer**.
+Cette fonction est présente dans le code mais désactivée dans les versions publiées (option `-DNERA_VOICE=ON` pour la reconstruire). Dans l'onglet Bible, **Écouter** capte une entrée audio d'OBS (le micro du prédicateur) et propose les versets annoncés à voix haute, par exemple « Jean trois seize ». Le verset n'est jamais affiché tout seul : tu cliques sur **Afficher** ou **Ignorer**.
 
 1. Clique sur **Réglages voix**, choisis l'entrée audio et la précision.
 2. Télécharge le modèle (une seule fois, 570 Mo en version précise).
 3. Clique sur **Écouter**.
 
 La reconnaissance (Whisper) est gratuite et tourne sur l'ordinateur, sans envoi sur internet. Sur un ordinateur sans carte graphique, compte quelques secondes de délai.
+
+## Écran de scène à la carte, recherche et notes depuis le téléphone
+
+- **Écran de scène** : le bouton « Écran de scène » > **Éléments affichés…** te laisse cocher ce que tu veux voir (texte à l'écran, texte suivant, programme, heure, chrono, message). La disposition s'ajuste seule et la scène est créée ou mise à jour dans OBS automatiquement, dès le démarrage.
+- **Téléphone, recherche** : une carte « Chercher un verset » (référence comme `Jean 3:16`, ou des mots). Un appui sur un résultat l'affiche à l'écran.
+- **Téléphone, notes du culte** : une carte « Notes du culte », avec la date du culte. Elles sont enregistrées tout de suite et visibles aussi sur l'ordinateur, dans Liste > Historique.
