@@ -41,8 +41,9 @@ public:
 	/* Lower case, no accents, punctuation turned into single spaces. */
 	static QString normalise(const QString &text);
 
-private:
 	int findBook(const QString &query) const;
+
+private:
 
 	QString name;
 	QList<Book> allBooks;

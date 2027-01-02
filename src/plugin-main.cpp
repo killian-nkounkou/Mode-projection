@@ -54,18 +54,25 @@ static QPointer<NeraDock> nera;
 static void lowerThirdsEvent(enum obs_frontend_event event, void *)
 {
 	switch (event) {
+	case OBS_FRONTEND_EVENT_SCENE_CHANGED:
+	case OBS_FRONTEND_EVENT_TRANSITION_STOPPED:
+		StageScene::programChanged();
+		break;
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		/* The page keeps its style by itself; resend it once it has had
 		 * time to load, in case its storage was emptied. */
 		QTimer::singleShot(5000, qApp, []() { LowerThirdsEditor::pushSavedStyle(); });
 		/* The stage display is made, or mended, by itself. */
+		StageScene::programChanged();
 		QTimer::singleShot(1500, qApp, []() { StageScene::ensure(); });
 		if (nera) {
 			nera->resume();
 		}
 		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP:
+		StageScene::releaseProgram();
+		/* fall through */
 	case OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN:
 	case OBS_FRONTEND_EVENT_EXIT:
 		if (lowerThirds) {
@@ -214,6 +221,7 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	StageScene::releaseProgram();
 	delete remote;
 	remote = nullptr;
 	obs_hotkey_unregister(keyNext);

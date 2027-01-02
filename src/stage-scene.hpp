@@ -18,6 +18,10 @@ bool ensure();
 
 QString sceneName();
 
+/* Tell the mirror which scene is on air (interface thread); releaseProgram() when OBS closes or changes collection. */
+void programChanged();
+void releaseProgram();
+
 void setClock(const QString &text);
 void setTimer(const QString &text);
 void setMessage(const QString &text);

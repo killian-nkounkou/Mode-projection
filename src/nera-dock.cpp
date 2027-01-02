@@ -908,7 +908,14 @@ QJsonObject NeraDock::remoteSearch(const QString &query) const
 	QJsonArray results;
 	if (!bible.isEmpty() && query.trimmed().size() >= 2) {
 		QList<int> found;
-		const int exact = bible.findReference(query);
+		int exact = bible.findReference(query);
+		if (exact < 0) {
+			/* only a book name ("1 Corinthiens"): its first chapter */
+			const int book = bible.findBook(query);
+			if (book >= 0) {
+				exact = bible.findReference(bible.books().at(book).name + QStringLiteral(" 1"));
+			}
+		}
 		if (exact >= 0) {
 			/* the verse asked, and the ones after it in the chapter */
 			const Bible::Verse &first = bible.verses().at(exact);

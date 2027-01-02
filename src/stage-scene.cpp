@@ -3,6 +3,8 @@
 #include "nera-common.hpp"
 
 #include <obs-module.h>
+#include <obs-frontend-api.h>
+#include <mutex>
 #include <obs.hpp>
 
 #include <algorithm>
@@ -61,8 +63,26 @@ uint32_t mirrorHeight(void *)
 	return obs_get_video_info(&ovi) ? ovi.base_height : 1080;
 }
 
+/* The scene on air, known from the interface thread (the drawing thread must not ask the interface). */
+std::mutex programLock;
+obs_weak_source_t *programScene = nullptr;
+
 void mirrorRender(void *, gs_effect_t *)
 {
+	/* The scene on air is drawn itself, like a nested scene; the stage scene never draws itself. */
+	OBSSourceAutoRelease program;
+	{
+		std::lock_guard<std::mutex> guard(programLock);
+		program = obs_weak_source_get_source(programScene);
+	}
+	if (program) {
+		const QByteArray own = QString::fromUtf8(obs_module_text("Stage.Scene")).toUtf8();
+		const char *programName = obs_source_get_name(program);
+		if (programName && own != programName) {
+			obs_source_video_render(program);
+		}
+		return;
+	}
 	gs_texture_t *texture = obs_get_main_texture();
 	if (!texture) {
 		return;
@@ -338,6 +358,21 @@ void registerSources()
 {
 	static obs_source_info info = mirrorInfo();
 	obs_register_source(&info);
+}
+
+void programChanged()
+{
+	OBSSourceAutoRelease current = obs_frontend_get_current_scene();
+	std::lock_guard<std::mutex> guard(programLock);
+	obs_weak_source_release(programScene);
+	programScene = current ? obs_source_get_weak_source(current) : nullptr;
+}
+
+void releaseProgram()
+{
+	std::lock_guard<std::mutex> guard(programLock);
+	obs_weak_source_release(programScene);
+	programScene = nullptr;
 }
 
 QString sceneName()
